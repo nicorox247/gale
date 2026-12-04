@@ -9,6 +9,8 @@
 #include <concepts>
 #include <string_view>
 
+#include <wx/command.hpp>
+#include <wx/fixed_text.hpp>
 #include <wx/reading.hpp>
 #include <wx/ring_buffer.hpp>
 #include <wx/telemetry.hpp>
@@ -52,6 +54,47 @@ constexpr bool ring_buffer_wraps_and_keeps_gaps() {
 }
 static_assert(ring_buffer_wraps_and_keeps_gaps());
 
+// ---------------------------------------------------------------- 1: fixed text
+constexpr bool fixed_text_refuses_instead_of_truncating() {
+    FixedText<4> t;
+    const bool fits = t.assign("abcd");
+    const bool too_long = t.assign("abcde");  // refused: contents unchanged
+    return fits && !too_long && t.view() == "abcd" && t.c_str()[4] == '\0';
+}
+static_assert(fixed_text_refuses_instead_of_truncating());
+static_assert(FixedText<63>::buffer_size() == 64, "room for the terminator");
+
+// ---------------------------------------------------------------- 1: command parsing
+static_assert(parse_command("r").kind == CommandKind::ReadNow);
+static_assert(parse_command("  r \r\n").kind == CommandKind::ReadNow, "line endings and padding ignored");
+static_assert(parse_command("").kind == CommandKind::Empty);
+static_assert(parse_command("\r\n").kind == CommandKind::Empty);
+static_assert(parse_command("r now").kind == CommandKind::Invalid, "commands without arguments reject them");
+static_assert(parse_command("rm").kind == CommandKind::Invalid);
+static_assert(parse_command("set colour blue").kind == CommandKind::Invalid, "unknown setting");
+static_assert(parse_command("set").kind == CommandKind::Invalid);
+
+constexpr bool set_keeps_inner_spaces() {
+    const Command c = parse_command("set ssid  My Home Wifi  ");
+    return c.kind == CommandKind::Set && c.key == SettingKey::WifiSsid && c.value == "My Home Wifi";
+}
+static_assert(set_keeps_inner_spaces(), "SSIDs may contain spaces");
+
+constexpr bool set_without_value_clears() {
+    const Command c = parse_command("set token");
+    return c.kind == CommandKind::Set && c.key == SettingKey::GithubToken && c.value.empty();
+}
+static_assert(set_without_value_clears());
+
+constexpr bool every_key_round_trips() {
+    for (const SettingKey k : kAllSettingKeys)
+        if (setting_key_from(to_string(k)) != k || to_string(k).size() > 15) return false;  // 15 = NVS key limit
+    return true;
+}
+static_assert(every_key_round_trips());
+static_assert(!is_secret(SettingKey::WifiSsid) && is_secret(SettingKey::WifiPassword) &&
+              is_secret(SettingKey::UploadUrl) && is_secret(SettingKey::GithubToken));
+
 // ---------------------------------------------------------------- 3: runtime cases
 TEST_CASE("ring buffer reports lag in ticks, including failed reads") {
     StaticRingBuffer<int, 181> history;
@@ -73,22 +116,22 @@ TEST_CASE("plausibility rejects bus garbage") {
 }
 
 TEST_CASE("telemetry formats a good reading") {
-    const Packet p{.seq = 7, .unix_s = 1'765'000'000, .uptime_ms = 420'000,
+    const Packet p{.firmware = "abc1234", .seq = 7, .unix_s = 1'765'000'000, .uptime_ms = 420'000,
                    .result = Reading{.temperature = 21.5_degC, .humidity = RelHumidity{45.25f},
                                      .pressure = 1013.25_hPa, .gas = GasResistance{120.5f}}};
     std::array<char, 384> buf{};
     const auto json = to_json(p, "node", buf);
     REQUIRE(json.has_value());
-    CHECK(*json == R"({"device":"node","seq":7,"t":1765000000,"uptime_ms":420000,"ok":true,)"
+    CHECK(*json == R"({"device":"node","fw":"abc1234","seq":7,"t":1765000000,"uptime_ms":420000,"ok":true,)"
                    R"("temp_c":21.50,"rh_pct":45.25,"p_hpa":1013.2500,"gas_kohm":120.50})");
 }
 
 TEST_CASE("telemetry formats a failed read") {
-    const Packet p{.seq = 8, .unix_s = 0, .uptime_ms = 1, .result = std::unexpected(SensorError::ReadFailed)};
+    const Packet p{.firmware = "dev", .seq = 8, .unix_s = 0, .uptime_ms = 1, .result = std::unexpected(SensorError::ReadFailed)};
     std::array<char, 384> buf{};
     const auto json = to_json(p, "node", buf);
     REQUIRE(json.has_value());
-    CHECK(*json == R"({"device":"node","seq":8,"t":0,"uptime_ms":1,"ok":false,"error":"read_failed"})");
+    CHECK(*json == R"({"device":"node","fw":"dev","seq":8,"t":0,"uptime_ms":1,"ok":false,"error":"read_failed"})");
 }
 
 TEST_CASE("telemetry refuses to truncate") {

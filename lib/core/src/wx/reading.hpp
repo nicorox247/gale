@@ -39,6 +39,7 @@ enum class SensorError : std::uint8_t { NotFound, ReadFailed, OutOfRange };
 }
 
 struct Packet {
+    std::string_view firmware{};    // build id (git commit), so every row says which code produced it
     std::uint32_t seq = 0;          // increments every tick; gaps in seq = lost packets
     std::int64_t unix_s = 0;        // NTP time; 0 until the clock has synced
     std::int64_t uptime_ms = 0;     // steady time since boot

@@ -21,9 +21,10 @@ namespace wx {
     if (p.result) {
         const Reading& r = *p.result;
         n = std::snprintf(out.data(), out.size(),
-                          R"({"device":"%.*s","seq":%lu,"t":%lld,"uptime_ms":%lld,"ok":true,)"
+                          R"({"device":"%.*s","fw":"%.*s","seq":%lu,"t":%lld,"uptime_ms":%lld,"ok":true,)"
                           R"("temp_c":%.2f,"rh_pct":%.2f,"p_hpa":%.4f,"gas_kohm":%.2f})",
                           static_cast<int>(device.size()), device.data(),
+                          static_cast<int>(p.firmware.size()), p.firmware.data(),
                           static_cast<unsigned long>(p.seq), static_cast<long long>(p.unix_s),
                           static_cast<long long>(p.uptime_ms),
                           static_cast<double>(r.temperature.value), static_cast<double>(r.humidity.value),
@@ -31,8 +32,9 @@ namespace wx {
     } else {
         const std::string_view err = to_string(p.result.error());
         n = std::snprintf(out.data(), out.size(),
-                          R"({"device":"%.*s","seq":%lu,"t":%lld,"uptime_ms":%lld,"ok":false,"error":"%.*s"})",
+                          R"({"device":"%.*s","fw":"%.*s","seq":%lu,"t":%lld,"uptime_ms":%lld,"ok":false,"error":"%.*s"})",
                           static_cast<int>(device.size()), device.data(),
+                          static_cast<int>(p.firmware.size()), p.firmware.data(),
                           static_cast<unsigned long>(p.seq), static_cast<long long>(p.unix_s),
                           static_cast<long long>(p.uptime_ms),
                           static_cast<int>(err.size()), err.data());
