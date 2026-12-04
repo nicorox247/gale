@@ -58,11 +58,17 @@ constexpr wx::hal::FirmwareSource kFirmwareSource{wx::config::kFirmwareVersionUr
 // string_view -> printf "%.*s" arguments.
 [[nodiscard]] int len(std::string_view s) noexcept { return static_cast<int>(s.size()); }
 
+// IPAddress -> printf arguments, without building an Arduino String (heap).
+void print_ip(const char* prefix, const IPAddress& ip) {
+    Serial.printf("%s%u.%u.%u.%u\n", prefix, static_cast<unsigned>(ip[0]), static_cast<unsigned>(ip[1]),
+                  static_cast<unsigned>(ip[2]), static_cast<unsigned>(ip[3]));
+}
+
 void print_help() {
     Serial.println("# commands (type, then Enter):");
     Serial.println("#   r                  read the sensor now (shown, not logged)");
     Serial.println("#   i                  scan the I2C bus");
-    Serial.println("#   show               show stored settings and update state");
+    Serial.println("#   show               settings, Wi-Fi status, internet time, firmware");
     Serial.println("#   set <key> <value>  store a setting; keys: ssid pass url token; no value clears it");
     Serial.println("#   update             check GitHub for new firmware now");
     Serial.println("#   reboot             restart (settings take effect after a reboot)");
@@ -106,7 +112,7 @@ void start_network() {
         Serial.println("# wifi: not connected yet; will keep retrying in the background");
         return;
     }
-    Serial.printf("# wifi: connected, IP %s\n", WiFi.localIP().toString().c_str());
+    print_ip("# wifi: connected, IP ", WiFi.localIP());
 
     const auto deadline = EspClock::now() + wx::config::kNtpTimeout;
     while (!wall_clock_synced() && EspClock::now() < deadline) delay(200);
@@ -198,16 +204,36 @@ void check_for_update(bool install_rejected) {
     }
 }
 
-void show_settings() {
+void show_status() {
+    // Settings as saved in flash right now (read fresh, so a `set` shows up
+    // immediately), marked if they differ from the ones in use since boot.
+    const auto saved = wx::hal::load_settings();
     for (const wx::SettingKey k : wx::kAllSettingKeys) {
         const auto name = wx::to_string(k);
-        if (!g_settings.is_set(k))
-            Serial.printf("# setting %.*s: not set\n", len(name), name.data());
+        const char* pending = saved.value(k) != g_settings.value(k) ? " (reboot to apply)" : "";
+        if (!saved.is_set(k))
+            Serial.printf("# setting %.*s: not set%s\n", len(name), name.data(), pending);
         else if (wx::is_secret(k))
-            Serial.printf("# setting %.*s: set (hidden)\n", len(name), name.data());
+            Serial.printf("# setting %.*s: set (hidden)%s\n", len(name), name.data(), pending);
         else
-            Serial.printf("# setting %.*s: %s\n", len(name), name.data(), g_settings.wifi_ssid.c_str());
+            Serial.printf("# setting %.*s: \"%.*s\"%s\n", len(name), name.data(), len(saved.value(k)),
+                          saved.value(k).data(), pending);
     }
+
+    // The live link, as the Wi-Fi driver sees it now.
+    if (g_settings.wifi_ssid.empty()) {
+        Serial.println("# wifi: no network in use");
+    } else if (g_wifi.connected()) {
+        const int rssi = WiFi.RSSI();
+        const char* quality = rssi >= -60 ? "good" : rssi >= -70 ? "fair" : "weak";
+        Serial.printf("# wifi: connected to \"%s\", signal %d dBm (%s)\n", g_settings.wifi_ssid.c_str(), rssi, quality);
+        print_ip("# wifi: IP ", WiFi.localIP());
+    } else {
+        const auto status = wx::hal::WifiLink::status_text();
+        Serial.printf("# wifi: %.*s (network \"%s\")\n", len(status), status.data(), g_settings.wifi_ssid.c_str());
+    }
+    Serial.println(wall_clock_synced() ? "# internet time: synced" : "# internet time: not synced (t=0 in readings)");
+
     const auto rejected = wx::hal::load_rejected_version();
     Serial.printf("# firmware: %.*s%s; rolled-back version: %s\n", len(wx::config::kFirmwareVersion),
                   wx::config::kFirmwareVersion.data(), g_confirm_deadline ? " (new, not yet confirmed)" : "",
@@ -234,7 +260,7 @@ void run_command(const wx::Command& command) {
         case wx::CommandKind::Empty: break;
         case wx::CommandKind::ReadNow: report_now(); break;
         case wx::CommandKind::ScanI2c: scan_i2c(); break;
-        case wx::CommandKind::Show: show_settings(); break;
+        case wx::CommandKind::Show: show_status(); break;
         case wx::CommandKind::Set:
             if (command.key) store_setting(*command.key, command.value);
             break;

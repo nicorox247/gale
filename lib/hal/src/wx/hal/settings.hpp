@@ -17,7 +17,8 @@ struct DeviceSettings {
     FixedText<255> upload_url;    // Google Sheet web-app URL, or http://<mac>:8000/ingest
     FixedText<255> github_token;  // fine-grained, read-only, this repo only
 
-    [[nodiscard]] bool is_set(SettingKey key) const noexcept;
+    [[nodiscard]] std::string_view value(SettingKey key) const noexcept;
+    [[nodiscard]] bool is_set(SettingKey key) const noexcept { return !value(key).empty(); }
 };
 
 [[nodiscard]] DeviceSettings load_settings() noexcept;

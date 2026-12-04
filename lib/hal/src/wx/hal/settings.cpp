@@ -33,14 +33,14 @@ template <class Text>
 
 }  // namespace
 
-bool DeviceSettings::is_set(SettingKey key) const noexcept {
+std::string_view DeviceSettings::value(SettingKey key) const noexcept {
     switch (key) {
-        case SettingKey::WifiSsid: return !wifi_ssid.empty();
-        case SettingKey::WifiPassword: return !wifi_password.empty();
-        case SettingKey::UploadUrl: return !upload_url.empty();
-        case SettingKey::GithubToken: return !github_token.empty();
+        case SettingKey::WifiSsid: return wifi_ssid.view();
+        case SettingKey::WifiPassword: return wifi_password.view();
+        case SettingKey::UploadUrl: return upload_url.view();
+        case SettingKey::GithubToken: return github_token.view();
     }
-    return false;
+    return {};
 }
 
 DeviceSettings load_settings() noexcept {

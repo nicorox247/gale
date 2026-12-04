@@ -4,6 +4,7 @@
 #pragma once
 
 #include <chrono>
+#include <string_view>
 
 #include <WiFi.h>
 
@@ -26,6 +27,20 @@ public:
     }
 
     [[nodiscard]] bool connected() const noexcept { return WiFi.status() == WL_CONNECTED; }
+
+    // The driver's view of the link, in words, for the `show` command.
+    [[nodiscard]] static std::string_view status_text() noexcept {
+        switch (WiFi.status()) {
+            case WL_CONNECTED: return "connected";
+            case WL_NO_SSID_AVAIL: return "network not found (name, or not 2.4 GHz?)";
+            case WL_CONNECT_FAILED: return "connection failed (wrong password?)";
+            case WL_CONNECTION_LOST: return "connection lost; reconnecting";
+            case WL_DISCONNECTED: return "disconnected; retrying";
+            case WL_IDLE_STATUS: return "joining";
+            case WL_STOPPED: return "stopped";
+            default: return "unknown";
+        }
+    }
 
 private:
     const char* ssid_;

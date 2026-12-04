@@ -72,7 +72,9 @@ captive-portal or enterprise login), the Sheet URL and the token.
    ```
 
    The board answers `# saved ... (hidden)` for secrets; it never prints them
-   back. `show` lists which settings are stored.
+   back. `show` lists the saved settings (marked `reboot to apply` until you
+   reboot), the live Wi-Fi status with IP and signal strength, whether the
+   clock has synced over the internet, and the firmware version.
 
 3. After the reboot, check for:
 
