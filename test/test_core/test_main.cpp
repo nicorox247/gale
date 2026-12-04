@@ -2,7 +2,7 @@
 //   1. static_assert: checked by the compiler; a failure stops the build.
 //   2. Negative tests: things that must NOT compile, checked through concepts.
 //   3. doctest cases: run on the laptop with `pio test -e native`.
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest.h>
 
 #include <array>
@@ -95,4 +95,14 @@ TEST_CASE("telemetry refuses to truncate") {
     const Packet p{.seq = 1, .unix_s = 0, .uptime_ms = 0, .result = std::unexpected(SensorError::NotFound)};
     std::array<char, 16> tiny{};
     CHECK_FALSE(to_json(p, "node", tiny).has_value());
+}
+
+// ---------------------------------------------------------------- entry point
+// PlatformIO's doctest runner builds its report from the per-case blocks that
+// doctest prints only with "success" on; without it every run shows SKIPPED.
+int main(int argc, char** argv) {
+    doctest::Context context;
+    context.setOption("success", true);
+    context.applyCommandLine(argc, argv);
+    return context.run();
 }
