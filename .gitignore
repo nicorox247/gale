@@ -1,0 +1,7 @@
+.pio/
+.vscode/
+include/secrets.h
+data/*.jsonl
+__pycache__/
+.venv/
+.DS_Store
