@@ -1,0 +1,60 @@
+# On every push to main: run the host tests, build the board firmware with
+# the commit id as its version, and publish it to the `firmware` branch.
+# Boards check that branch every 15 minutes and install what they find.
+# A failing test stops the pipeline before anything is published.
+name: firmware
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: write # to force-push the firmware branch
+
+concurrency:
+  group: firmware
+  cancel-in-progress: false # never interrupt a publish halfway
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO toolchains
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Host tests (lib/core)
+        run: pio test -e native
+
+      - name: Build firmware
+        run: |
+          VERSION=$(git rev-parse --short=7 HEAD)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          PLATFORMIO_BUILD_FLAGS="-DWX_FW_VERSION_ID=$VERSION" pio run -e esp32s3
+
+      - name: Publish to the firmware branch
+        run: |
+          mkdir publish
+          cp .pio/build/esp32s3/firmware.bin publish/
+          echo "$VERSION" > publish/version.txt
+          cd publish
+          git init -q -b firmware
+          git add firmware.bin version.txt
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "firmware $VERSION from ${GITHUB_SHA}"
+          # One commit, replaced each time: the branch never accumulates binaries.
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" firmware
+          echo "published $VERSION ($(stat -c %s firmware.bin) bytes)" >> "$GITHUB_STEP_SUMMARY"

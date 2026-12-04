@@ -4,7 +4,8 @@
     caffeinate -i uvicorn server.receiver:app --host 0.0.0.0 --port 8000
 
 `caffeinate -i` stops the Mac from sleeping while the receiver runs. The
-board POSTs to http://<your-mac-ip>:8000/ingest (set in include/secrets.h).
+board POSTs to http://<your-mac-ip>:8000/ingest (stored on the board with
+`set url ...` over USB serial).
 """
 
 from __future__ import annotations

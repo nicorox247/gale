@@ -33,6 +33,14 @@ partition in `default_16MB.csv`.
 The Wi-Fi stack and HTTP client account for 20,272 B of static RAM and
 714,471 B of flash.
 
+Those three rows were measured on commit `700d5a5` (Wi-Fi settings compiled
+in from `secrets.h`). Since the remote pipeline, settings live on the board
+and there is a single build:
+
+| Build (measured 2026-12-04) | Static RAM | Flash | `firmware.bin` (OTA image) | Warnings from our code |
+| --- | --- | --- | --- | --- |
+| `esp32s3`: Wi-Fi, HTTPS uploads, OTA, watchdog | 55,356 B (16.9%) | 1,239,016 B (18.9%) | 1,250,240 B (19.1% of a 6,553,600 B OTA slot) | 0, also with `-Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion` |
+
 ## 3. Host tests (measured 2026-12-04)
 
 `pio test -e native` with Apple clang 16.0.0 (libc++), flags

@@ -1,27 +1,32 @@
-// Build-time configuration. Secrets live in include/secrets.h (git-ignored);
-// without it the board still runs and streams readings over USB only.
+// Build-time configuration.
+//
+// Nothing secret lives here or anywhere in the firmware image: the image is
+// built by GitHub Actions and downloaded by the board, so the Wi-Fi password,
+// upload URL and GitHub token are stored on the board itself (NVS), entered
+// once over USB with `set <key> <value>`. See tools/README.md.
 #pragma once
 
 #include <chrono>
 #include <cstddef>
 #include <string_view>
 
-#if __has_include("secrets.h")
-#include "secrets.h"
-#else
-#warning "include/secrets.h not found: Wi-Fi disabled, readings go to USB serial only. Copy include/secrets.example.h to include/secrets.h to enable Wi-Fi."
-namespace wx::secrets {
-inline constexpr char kWifiSsid[] = "";
-inline constexpr char kWifiPassword[] = "";
-inline constexpr char kReceiverUrl[] = "";
-}  // namespace wx::secrets
-#endif
-
 #ifndef WX_SAMPLE_SECONDS
 #define WX_SAMPLE_SECONDS 60
 #endif
 
+// CI passes the short git commit as a bare token, -DWX_FW_VERSION_ID=abc1234
+// (no quotes: shell quoting of string macros differs between build hosts).
+#define WX_STRINGIFY_IMPL(x) #x
+#define WX_STRINGIFY(x) WX_STRINGIFY_IMPL(x)
+
 namespace wx::config {
+
+#ifdef WX_FW_VERSION_ID
+inline constexpr std::string_view kFirmwareVersion = WX_STRINGIFY(WX_FW_VERSION_ID);
+#else
+inline constexpr std::string_view kFirmwareVersion = "dev";  // a local build
+#endif
+static_assert(!kFirmwareVersion.empty() && kFirmwareVersion.size() <= 40, "version must be a short commit id");
 
 inline constexpr std::string_view kDeviceId = "wx-node-01";
 
@@ -36,10 +41,30 @@ static_assert(kSamplePeriod >= std::chrono::seconds{1}, "sample period must be a
 inline constexpr std::size_t kHistorySlots = 181;
 
 inline constexpr std::chrono::milliseconds kWifiConnectTimeout{15'000};
-inline constexpr std::chrono::milliseconds kHttpTimeout{2'000};
+inline constexpr std::chrono::milliseconds kHttpTimeout{10'000};  // a TLS handshake alone can take seconds
 inline constexpr std::chrono::milliseconds kNtpTimeout{10'000};
 
-[[nodiscard]] consteval bool wifi_enabled() { return std::string_view{secrets::kWifiSsid}.size() > 0; }
-[[nodiscard]] consteval bool receiver_enabled() { return std::string_view{secrets::kReceiverUrl}.size() > 0; }
+// loop() must come back within this time or the board resets. Longer than
+// any single blocking step (an HTTP request's timeouts, one download chunk).
+inline constexpr std::chrono::seconds kLoopWatchdogTimeout{60};
+static_assert(kLoopWatchdogTimeout > 3 * kHttpTimeout, "connect + send + receive must fit");
+
+// ---------------------------------------------------------------- over-the-air updates
+// CI force-pushes the latest build of main to the `firmware` branch as two
+// files; the board reads them through the GitHub contents API with a
+// read-only token.
+inline constexpr char kFirmwareVersionUrl[] =
+    "https://api.github.com/repos/Radyko/gale/contents/version.txt?ref=firmware";
+inline constexpr char kFirmwareImageUrl[] =
+    "https://api.github.com/repos/Radyko/gale/contents/firmware.bin?ref=firmware";
+
+inline constexpr std::chrono::minutes kUpdateCheckPeriod{15};
+inline constexpr std::chrono::seconds kFirstUpdateCheck{30};  // soon after boot, to confirm a new image quickly
+
+// A newly installed image must reach GitHub within this time, or it is
+// rolled back. "Can still fetch updates" is the property that matters: an
+// image that cannot would need someone at the board with a USB cable.
+inline constexpr std::chrono::minutes kNewImageHealthDeadline{15};
+static_assert(kFirstUpdateCheck < kNewImageHealthDeadline);
 
 }  // namespace wx::config

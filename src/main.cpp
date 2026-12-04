@@ -1,11 +1,12 @@
 // Weather node: read the BME680 once per period, keep three hours of history,
 // and send each reading as one line of JSON over USB serial and, if
-// configured, over Wi-Fi to the Mac.
+// configured, over Wi-Fi to an upload URL (the team's Google Sheet).
+// Every 15 minutes it checks GitHub for new firmware and installs it.
 //
 // Serial protocol: data lines start with '{'; diagnostics start with '#'.
+// Commands are typed one per line; `?` lists them.
 
 #include <Arduino.h>
-#include <HTTPClient.h>
 #include <Wire.h>
 
 #include <array>
@@ -13,9 +14,13 @@
 #include <ctime>
 #include <optional>
 
+#include <wx/command.hpp>
 #include <wx/hal/bme680_sensor.hpp>
 #include <wx/hal/esp_clock.hpp>
 #include <wx/hal/http_session.hpp>
+#include <wx/hal/ota.hpp>
+#include <wx/hal/settings.hpp>
+#include <wx/hal/watchdog.hpp>
 #include <wx/hal/wifi_link.hpp>
 #include <wx/reading.hpp>
 #include <wx/ring_buffer.hpp>
@@ -28,19 +33,45 @@ using wx::hal::EspClock;
 
 namespace {
 
+// Loaded once in setup(). Declared before g_wifi, which keeps pointers into
+// its buffers: the buffers have static storage, so the pointers stay valid.
+wx::hal::DeviceSettings g_settings;
+
 wx::hal::Bme680Sensor g_sensor{Wire};
-wx::hal::WifiLink g_wifi{wx::secrets::kWifiSsid, wx::secrets::kWifiPassword};
+wx::hal::WifiLink g_wifi{g_settings.wifi_ssid.c_str(), g_settings.wifi_password.c_str()};
 wx::StaticRingBuffer<wx::Reading, wx::config::kHistorySlots> g_history;
-HTTPClient g_http;
 
 EspClock::time_point g_next_tick{};
+EspClock::time_point g_next_update_check{};
+std::optional<EspClock::time_point> g_confirm_deadline;  // set while a new OTA image is unconfirmed
 std::uint32_t g_seq = 0;
 
+// One command line being typed. Lines longer than this are discarded whole.
+std::array<char, 320> g_line{};
+std::size_t g_line_length = 0;
+bool g_line_overflow = false;
+
+constexpr wx::hal::FirmwareSource kFirmwareSource{wx::config::kFirmwareVersionUrl, wx::config::kFirmwareImageUrl};
+
 [[nodiscard]] bool wall_clock_synced() noexcept { return std::time(nullptr) > 1'700'000'000; }
+
+// string_view -> printf "%.*s" arguments.
+[[nodiscard]] int len(std::string_view s) noexcept { return static_cast<int>(s.size()); }
+
+void print_help() {
+    Serial.println("# commands (type, then Enter):");
+    Serial.println("#   r                  read the sensor now (shown, not logged)");
+    Serial.println("#   i                  scan the I2C bus");
+    Serial.println("#   show               show stored settings and update state");
+    Serial.println("#   set <key> <value>  store a setting; keys: ssid pass url token; no value clears it");
+    Serial.println("#   update             check GitHub for new firmware now");
+    Serial.println("#   reboot             restart (settings take effect after a reboot)");
+}
 
 void print_banner() {
     Serial.println();
     Serial.println("# wx-node: ESP32-S3 + BME680");
+    Serial.printf("# firmware: %.*s\n", len(wx::config::kFirmwareVersion), wx::config::kFirmwareVersion.data());
     Serial.printf("# compiler: GCC %s, __cplusplus = %ld\n", __VERSION__, static_cast<long>(__cplusplus));
     Serial.printf("# chip: %s rev %u, %u cores, %lu MHz\n", ESP.getChipModel(),
                   static_cast<unsigned>(ESP.getChipRevision()), static_cast<unsigned>(ESP.getChipCores()),
@@ -63,7 +94,60 @@ void scan_i2c() {
     if (found == 0) Serial.println("# i2c: no devices found; check SDA=GPIO8, SCL=GPIO9, 3V3 and GND");
 }
 
-void print_help() { Serial.println("# commands: r = read the sensor now, i = scan I2C, ? = this help"); }
+void start_network() {
+    if (g_settings.wifi_ssid.empty()) {
+        Serial.println("# wifi: no network stored; USB serial only (use: set ssid <name>, set pass <password>, reboot)");
+        return;
+    }
+    Serial.printf("# wifi: joining \"%s\"\n", g_settings.wifi_ssid.c_str());
+    g_wifi.start();
+    configTime(0, 0, "pool.ntp.org", "time.nist.gov");  // UTC; syncs in the background whenever the network is up
+    if (!g_wifi.wait_connected(wx::config::kWifiConnectTimeout)) {
+        Serial.println("# wifi: not connected yet; will keep retrying in the background");
+        return;
+    }
+    Serial.printf("# wifi: connected, IP %s\n", WiFi.localIP().toString().c_str());
+
+    const auto deadline = EspClock::now() + wx::config::kNtpTimeout;
+    while (!wall_clock_synced() && EspClock::now() < deadline) delay(200);
+    Serial.println(wall_clock_synced() ? "# ntp: synced" : "# ntp: not synced yet; packets carry t=0 until it is");
+}
+
+void upload(std::string_view json) {
+    if (g_settings.upload_url.empty() || !g_wifi.connected()) return;
+    wx::hal::HttpSession session{g_settings.upload_url.c_str(), wx::config::kHttpTimeout};
+    if (!session.is_open()) {
+        Serial.println("# upload: could not open session");
+        return;
+    }
+    if (const int status = session.post_json(json); !wx::hal::HttpSession::delivered(status))
+        Serial.printf("# upload: POST returned %d\n", status);
+}  // ~HttpSession closes the connection here, on every path above
+
+void sample_once() {
+    const auto result = g_sensor.read();
+    g_history.push(result ? std::optional<wx::Reading>{*result} : std::nullopt);
+
+    const wx::Packet packet{
+        .firmware = wx::config::kFirmwareVersion,
+        .seq = g_seq++,
+        .unix_s = wall_clock_synced() ? static_cast<std::int64_t>(std::time(nullptr)) : 0,
+        .uptime_ms = std::chrono::duration_cast<std::chrono::milliseconds>(EspClock::now().time_since_epoch()).count(),
+        .result = result,
+    };
+
+    std::array<char, 384> buffer{};
+    const auto json = wx::to_json(packet, wx::config::kDeviceId, buffer);
+    if (!json) {
+        Serial.println("# telemetry: packet did not fit the buffer");
+        return;
+    }
+    Serial.write(reinterpret_cast<const std::uint8_t*>(json->data()), json->size());
+    Serial.write('\n');
+    upload(*json);
+
+    if (!result) Serial.printf("# sensor: %s\n", wx::to_string(result.error()).data());
+}
 
 // An on-demand reading for a person at the terminal. It is printed as a '#'
 // diagnostic line and is NOT pushed into the history or counted in seq: the
@@ -83,73 +167,102 @@ void report_now() {
                   static_cast<double>(r.gas.value));
 }
 
-// Single-key commands typed in `pio device monitor` or forwarded by the serial
-// logger. Never blocks: reads only what has already arrived.
-void handle_commands() {
+void check_for_update(bool install_rejected) {
+    if (g_settings.github_token.empty()) {
+        if (install_rejected) Serial.println("# update: no GitHub token stored (set token <token>, reboot)");
+        return;
+    }
+    if (!g_wifi.connected()) {
+        if (install_rejected) Serial.println("# update: Wi-Fi not connected");
+        return;
+    }
+    Serial.println("# update: checking GitHub (if there is new firmware, it installs and reboots)");
+    const auto outcome = wx::hal::update_from_github(kFirmwareSource, wx::config::kFirmwareVersion,
+                                                     g_settings.github_token.view(), wx::config::kHttpTimeout,
+                                                     install_rejected);
+    // Reaching this line means nothing was installed.
+    const auto result = wx::hal::to_string(outcome.result);
+    const auto remote = outcome.remote_version.view();
+    Serial.printf("# update: %.*s (running %.*s, GitHub has %.*s, detail %d)\n", len(result), result.data(),
+                  len(wx::config::kFirmwareVersion), wx::config::kFirmwareVersion.data(), len(remote), remote.data(),
+                  outcome.detail);
+
+    if (g_confirm_deadline && wx::hal::reached_github(outcome.result)) {
+        wx::hal::confirm_image();
+        g_confirm_deadline.reset();
+        Serial.println("# update: this firmware reached GitHub; confirmed, it will not be rolled back");
+    }
+}
+
+void show_settings() {
+    for (const wx::SettingKey k : wx::kAllSettingKeys) {
+        const auto name = wx::to_string(k);
+        if (!g_settings.is_set(k))
+            Serial.printf("# setting %.*s: not set\n", len(name), name.data());
+        else if (wx::is_secret(k))
+            Serial.printf("# setting %.*s: set (hidden)\n", len(name), name.data());
+        else
+            Serial.printf("# setting %.*s: %s\n", len(name), name.data(), g_settings.wifi_ssid.c_str());
+    }
+    const auto rejected = wx::hal::load_rejected_version();
+    Serial.printf("# firmware: %.*s%s; rolled-back version: %s\n", len(wx::config::kFirmwareVersion),
+                  wx::config::kFirmwareVersion.data(), g_confirm_deadline ? " (new, not yet confirmed)" : "",
+                  rejected.empty() ? "none" : rejected.c_str());
+}
+
+void store_setting(wx::SettingKey key, std::string_view value) {
+    const auto name = wx::to_string(key);
+    switch (wx::hal::save_setting(key, value)) {
+        case wx::hal::SaveResult::Saved:
+            if (wx::is_secret(key))
+                Serial.printf("# saved %.*s (hidden); reboot to apply\n", len(name), name.data());
+            else
+                Serial.printf("# saved %.*s = %.*s; reboot to apply\n", len(name), name.data(), len(value), value.data());
+            break;
+        case wx::hal::SaveResult::Cleared: Serial.printf("# cleared %.*s; reboot to apply\n", len(name), name.data()); break;
+        case wx::hal::SaveResult::TooLong: Serial.printf("# not saved: %.*s is too long\n", len(name), name.data()); break;
+        case wx::hal::SaveResult::StorageError: Serial.println("# not saved: flash storage error"); break;
+    }
+}
+
+void run_command(const wx::Command& command) {
+    switch (command.kind) {
+        case wx::CommandKind::Empty: break;
+        case wx::CommandKind::ReadNow: report_now(); break;
+        case wx::CommandKind::ScanI2c: scan_i2c(); break;
+        case wx::CommandKind::Show: show_settings(); break;
+        case wx::CommandKind::Set:
+            if (command.key) store_setting(*command.key, command.value);
+            break;
+        case wx::CommandKind::UpdateNow: check_for_update(true); break;
+        case wx::CommandKind::Reboot:
+            Serial.println("# rebooting");
+            Serial.flush();
+            ESP.restart();
+            break;
+        case wx::CommandKind::Help: print_help(); break;
+        case wx::CommandKind::Invalid: Serial.println("# unknown command; type ? for the list"); break;
+    }
+}
+
+// Collects typed characters into a line and runs it on Enter. Never blocks:
+// reads only what has already arrived.
+void handle_serial() {
     while (Serial.available() > 0) {
-        switch (Serial.read()) {
-            case 'r': report_now(); break;
-            case 'i': scan_i2c(); break;
-            case '\r':
-            case '\n':
-            case ' ': break;
-            default: print_help(); break;
+        const int ch = Serial.read();
+        if (ch == '\n' || ch == '\r') {
+            if (g_line_overflow)
+                Serial.println("# command too long; ignored");
+            else
+                run_command(wx::parse_command({g_line.data(), g_line_length}));
+            g_line_length = 0;
+            g_line_overflow = false;
+        } else if (g_line_length < g_line.size()) {
+            g_line[g_line_length++] = static_cast<char>(ch);
+        } else {
+            g_line_overflow = true;
         }
     }
-}
-
-void start_network() {
-    if constexpr (!wx::config::wifi_enabled()) {
-        Serial.println("# wifi: disabled (no include/secrets.h); USB serial only");
-        return;
-    }
-    Serial.printf("# wifi: joining \"%s\"\n", wx::secrets::kWifiSsid);
-    g_wifi.start();
-    if (!g_wifi.wait_connected(wx::config::kWifiConnectTimeout)) {
-        Serial.println("# wifi: not connected yet; will keep retrying in the background");
-        return;
-    }
-    Serial.printf("# wifi: connected, IP %s\n", WiFi.localIP().toString().c_str());
-
-    configTime(0, 0, "pool.ntp.org", "time.nist.gov");  // UTC
-    const auto deadline = EspClock::now() + wx::config::kNtpTimeout;
-    while (!wall_clock_synced() && EspClock::now() < deadline) delay(200);
-    Serial.println(wall_clock_synced() ? "# ntp: synced" : "# ntp: not synced yet; packets carry t=0 until it is");
-}
-
-void send_over_wifi(std::string_view json) {
-    if constexpr (!wx::config::receiver_enabled()) return;
-    if (!g_wifi.connected()) return;
-    wx::hal::HttpSession session{g_http, wx::secrets::kReceiverUrl, wx::config::kHttpTimeout};
-    if (!session.is_open()) {
-        Serial.println("# http: could not open session");
-        return;
-    }
-    if (const int status = session.post(json); status != 200) Serial.printf("# http: POST returned %d\n", status);
-}  // ~HttpSession closes the connection here, on every path above
-
-void sample_once() {
-    const auto result = g_sensor.read();
-    g_history.push(result ? std::optional<wx::Reading>{*result} : std::nullopt);
-
-    const wx::Packet packet{
-        .seq = g_seq++,
-        .unix_s = wall_clock_synced() ? static_cast<std::int64_t>(std::time(nullptr)) : 0,
-        .uptime_ms = std::chrono::duration_cast<std::chrono::milliseconds>(EspClock::now().time_since_epoch()).count(),
-        .result = result,
-    };
-
-    std::array<char, 384> buffer{};
-    const auto json = wx::to_json(packet, wx::config::kDeviceId, buffer);
-    if (!json) {
-        Serial.println("# telemetry: packet did not fit the buffer");
-        return;
-    }
-    Serial.write(reinterpret_cast<const std::uint8_t*>(json->data()), json->size());
-    Serial.write('\n');
-    send_over_wifi(*json);
-
-    if (!result) Serial.printf("# sensor: %s\n", wx::to_string(result.error()).data());
 }
 
 }  // namespace
@@ -159,6 +272,7 @@ void setup() {
     const auto serial_deadline = EspClock::now() + 2s;
     while (!Serial && EspClock::now() < serial_deadline) delay(10);
 
+    g_settings = wx::hal::load_settings();
     print_banner();
 
     Wire.begin(wx::config::kSdaPin, wx::config::kSclPin);
@@ -170,25 +284,48 @@ void setup() {
     }
 
     start_network();
+
+    const auto now = EspClock::now();
+    if (wx::hal::awaiting_confirmation()) {
+        g_confirm_deadline = now + wx::config::kNewImageHealthDeadline;
+        Serial.println("# update: new firmware; it must reach GitHub soon or it will be rolled back");
+    }
+    g_next_update_check = now + wx::config::kFirstUpdateCheck;
+    if (!wx::hal::arm_loop_watchdog(wx::config::kLoopWatchdogTimeout)) Serial.println("# watchdog: could not arm");
     print_help();
-    g_next_tick = EspClock::now();
+    g_next_tick = now;
 }
 
 void loop() {
-    handle_commands();
-
+    handle_serial();
     const auto now = EspClock::now();
-    if (now < g_next_tick) {
-        delay(5);
+
+    // Sampling first, so update checks never delay a scheduled reading.
+    if (now >= g_next_tick) {
+        // Fixed grid: the next tick is one period after the *scheduled* tick,
+        // not after now, so small delays do not accumulate into drift. If we
+        // fell more than a period behind (e.g. a long Wi-Fi stall), restart
+        // the grid.
+        g_next_tick += wx::config::kSamplePeriod;
+        if (now - g_next_tick > wx::config::kSamplePeriod) g_next_tick = now + wx::config::kSamplePeriod;
+
+        if (!g_sensor.ready()) (void)g_sensor.begin();  // re-probe after a loose wire
+        sample_once();
         return;
     }
 
-    // Fixed grid: the next tick is one period after the *scheduled* tick, not
-    // after now, so small delays do not accumulate into drift. If we fell more
-    // than a period behind (e.g. a long Wi-Fi stall), restart the grid.
-    g_next_tick += wx::config::kSamplePeriod;
-    if (now - g_next_tick > wx::config::kSamplePeriod) g_next_tick = now + wx::config::kSamplePeriod;
+    if (g_confirm_deadline && now >= *g_confirm_deadline) {
+        Serial.println("# update: new firmware never reached GitHub; rolling back to the previous version");
+        Serial.flush();
+        wx::hal::reject_image(wx::config::kFirmwareVersion);
+        g_confirm_deadline.reset();  // only reached if there was nothing to roll back to
+    }
 
-    if (!g_sensor.ready()) (void)g_sensor.begin();  // re-probe after a loose wire
-    sample_once();
+    if (now >= g_next_update_check) {
+        g_next_update_check = now + wx::config::kUpdateCheckPeriod;
+        check_for_update(false);
+        return;
+    }
+
+    delay(5);
 }
