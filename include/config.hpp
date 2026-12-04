@@ -58,8 +58,15 @@ inline constexpr char kFirmwareVersionUrl[] =
 inline constexpr char kFirmwareImageUrl[] =
     "https://api.github.com/repos/Radyko/gale/contents/firmware.bin?ref=firmware";
 
-inline constexpr std::chrono::minutes kUpdateCheckPeriod{15};
-inline constexpr std::chrono::seconds kFirstUpdateCheck{30};  // soon after boot, to confirm a new image quickly
+inline constexpr std::chrono::minutes kUpdateCheckPeriod{1};
+static_assert(kUpdateCheckPeriod % kSamplePeriod == std::chrono::seconds{0},
+              "checks must stay on a fixed offset from the sampling grid");
+
+// Half a sample period after boot (the first sample is at boot), then every
+// kUpdateCheckPeriod: checks always fall midway between two readings, so a
+// slow GitHub request never delays a scheduled sample.
+inline constexpr std::chrono::milliseconds kFirstUpdateCheck =
+    std::chrono::duration_cast<std::chrono::milliseconds>(kSamplePeriod) / 2;
 
 // A newly installed image must reach GitHub within this time, or it is
 // rolled back. "Can still fetch updates" is the property that matters: an

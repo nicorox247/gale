@@ -1,7 +1,7 @@
 // Weather node: read the BME680 once per period, keep three hours of history,
 // and send each reading as one line of JSON over USB serial and, if
 // configured, over Wi-Fi to an upload URL (the team's Google Sheet).
-// Every 15 minutes it checks GitHub for new firmware and installs it.
+// Every minute, midway between readings, it checks GitHub for new firmware.
 //
 // Serial protocol: data lines start with '{'; diagnostics start with '#'.
 // Commands are typed one per line; `?` lists them.
@@ -176,16 +176,20 @@ void check_for_update(bool install_rejected) {
         if (install_rejected) Serial.println("# update: Wi-Fi not connected");
         return;
     }
-    Serial.println("# update: checking GitHub (if there is new firmware, it installs and reboots)");
+    // Routine checks run every minute and stay quiet unless something happens.
+    const bool verbose = install_rejected;
+    if (verbose) Serial.println("# update: checking GitHub (if there is new firmware, it installs and reboots)");
     const auto outcome = wx::hal::update_from_github(kFirmwareSource, wx::config::kFirmwareVersion,
                                                      g_settings.github_token.view(), wx::config::kHttpTimeout,
                                                      install_rejected);
     // Reaching this line means nothing was installed.
-    const auto result = wx::hal::to_string(outcome.result);
-    const auto remote = outcome.remote_version.view();
-    Serial.printf("# update: %.*s (running %.*s, GitHub has %.*s, detail %d)\n", len(result), result.data(),
-                  len(wx::config::kFirmwareVersion), wx::config::kFirmwareVersion.data(), len(remote), remote.data(),
-                  outcome.detail);
+    if (verbose || outcome.result != wx::hal::UpdateResult::UpToDate) {
+        const auto result = wx::hal::to_string(outcome.result);
+        const auto remote = outcome.remote_version.view();
+        Serial.printf("# update: %.*s (running %.*s, GitHub has %.*s, detail %d)\n", len(result), result.data(),
+                      len(wx::config::kFirmwareVersion), wx::config::kFirmwareVersion.data(), len(remote),
+                      remote.data(), outcome.detail);
+    }
 
     if (g_confirm_deadline && wx::hal::reached_github(outcome.result)) {
         wx::hal::confirm_image();
@@ -322,7 +326,9 @@ void loop() {
     }
 
     if (now >= g_next_update_check) {
-        g_next_update_check = now + wx::config::kUpdateCheckPeriod;
+        // Fixed grid, like the samples: keeps checks midway between readings.
+        g_next_update_check += wx::config::kUpdateCheckPeriod;
+        if (g_next_update_check <= now) g_next_update_check = now + wx::config::kUpdateCheckPeriod;
         check_for_update(false);
         return;
     }

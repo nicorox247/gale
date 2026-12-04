@@ -1,6 +1,6 @@
 # On every push to main: run the host tests, build the board firmware with
 # the commit id as its version, and publish it to the `firmware` branch.
-# Boards check that branch every 15 minutes and install what they find.
+# Boards check that branch every minute and install what they find.
 # A failing test stops the pipeline before anything is published.
 name: firmware
 

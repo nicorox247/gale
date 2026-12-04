@@ -5,7 +5,7 @@ Nobody can connect *to* it (it is behind a home router), so it does all the
 calling out:
 
 ```text
- push to main ──▶ GitHub Actions ──▶ `firmware` branch ◀── board checks every 15 min,
+ push to main ──▶ GitHub Actions ──▶ `firmware` branch ◀── board checks every minute,
                   (tests, build)     (firmware.bin,         installs, reboots
                                       version.txt)
  board ──▶ every reading (once a minute) ──▶ Google Sheet ◀── whole team reads
@@ -93,8 +93,8 @@ captive-portal or enterprise login), the Sheet URL and the token.
 
 **Ship firmware:** merge or push to `main`. GitHub Actions runs the host
 tests, builds and publishes (see the repo's **Actions** tab). If a test
-fails, nothing is published. The board picks the new build up within 15
-minutes. Confirm it in the Sheet: the `fw` column changes to the new commit
+fails, nothing is published. The board checks once a minute, so it installs
+the build about a minute after the Actions run finishes. Confirm it in the Sheet: the `fw` column changes to the new commit
 id, and `seq` restarts at 0 (that marks the reboot).
 
 **Check it's working:** open the Sheet. One row per minute. `ok` = `TRUE`,
