@@ -7,6 +7,15 @@ name: firmware
 on:
   push:
     branches: [main]
+    # Only changes to what goes into the firmware. Every published build makes
+    # the board install it and reboot, which restarts its 3-hour history, so
+    # docs, tools, tests-only and server changes must not publish one.
+    # (Changes to this workflow file: use "Run workflow" to test them.)
+    paths:
+      - "src/**"
+      - "lib/**"
+      - "include/**"
+      - "platformio.ini"
   workflow_dispatch: # "Run workflow" button in the Actions tab
 
 permissions:

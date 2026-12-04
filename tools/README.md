@@ -61,7 +61,16 @@ captive-portal or enterprise login), the Sheet URL and the token.
    pio device monitor
    ```
 
-2. In the monitor, type each line and press Enter:
+2. **Either** let a script type the settings for you: close the monitor,
+   then
+
+   ```sh
+   cp .env.example .env      # once; fill in your values (.env is git-ignored)
+   python tools/provision.py
+   ```
+
+   It stores what `.env` lists, reboots the board and checks the result.
+   **Or** type them yourself in the monitor, each line followed by Enter:
 
    ```text
    set ssid Your Network Name
@@ -93,7 +102,9 @@ captive-portal or enterprise login), the Sheet URL and the token.
 
 ## Day to day
 
-**Ship firmware:** merge or push to `main`. GitHub Actions runs the host
+**Ship firmware:** merge or push to `main`. Only changes under `src/`,
+`lib/`, `include/` or `platformio.ini` publish a build; docs, tools and
+server changes do not, so they never make the board reboot. GitHub Actions runs the host
 tests, builds and publishes (see the repo's **Actions** tab). If a test
 fails, nothing is published. The board checks once a minute, so it installs
 the build about a minute after the Actions run finishes. Confirm it in the Sheet: the `fw` column changes to the new commit
