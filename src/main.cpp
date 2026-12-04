@@ -63,6 +63,41 @@ void scan_i2c() {
     if (found == 0) Serial.println("# i2c: no devices found; check SDA=GPIO8, SCL=GPIO9, 3V3 and GND");
 }
 
+void print_help() { Serial.println("# commands: r = read the sensor now, i = scan I2C, ? = this help"); }
+
+// An on-demand reading for a person at the terminal. It is printed as a '#'
+// diagnostic line and is NOT pushed into the history or counted in seq: the
+// dataset and the features stay on the fixed one-reading-per-period grid.
+void report_now() {
+    if (!g_sensor.ready()) {
+        if (const auto addr = g_sensor.begin()) Serial.printf("# bme680: ready at 0x%02X\n", static_cast<unsigned>(*addr));
+    }
+    const auto result = g_sensor.read();
+    if (!result) {
+        Serial.printf("# now: sensor %s\n", wx::to_string(result.error()).data());
+        return;
+    }
+    const wx::Reading& r = *result;
+    Serial.printf("# now: %.2f degC, %.2f %%RH, %.4f hPa, %.2f kohm\n", static_cast<double>(r.temperature.value),
+                  static_cast<double>(r.humidity.value), static_cast<double>(r.pressure.value),
+                  static_cast<double>(r.gas.value));
+}
+
+// Single-key commands typed in `pio device monitor` or forwarded by the serial
+// logger. Never blocks: reads only what has already arrived.
+void handle_commands() {
+    while (Serial.available() > 0) {
+        switch (Serial.read()) {
+            case 'r': report_now(); break;
+            case 'i': scan_i2c(); break;
+            case '\r':
+            case '\n':
+            case ' ': break;
+            default: print_help(); break;
+        }
+    }
+}
+
 void start_network() {
     if constexpr (!wx::config::wifi_enabled()) {
         Serial.println("# wifi: disabled (no include/secrets.h); USB serial only");
@@ -135,10 +170,13 @@ void setup() {
     }
 
     start_network();
+    print_help();
     g_next_tick = EspClock::now();
 }
 
 void loop() {
+    handle_commands();
+
     const auto now = EspClock::now();
     if (now < g_next_tick) {
         delay(5);

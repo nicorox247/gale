@@ -43,6 +43,11 @@ Design Using C++ weather-nowcaster project.
 
    Lines starting with `{` are readings; lines starting with `#` are diagnostics.
 
+   **On-demand readings.** Type a key in the monitor: `r` reads the sensor now,
+   `i` scans I2C, `?` lists commands. In the serial logger, type the key and
+   press Enter. On-demand readings print as `# now: ...` lines; they are not
+   logged and do not affect the once-per-period schedule or `seq`.
+
 ## Logging
 
 **Over USB (no Wi-Fi needed).** Close the monitor, then:
