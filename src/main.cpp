@@ -25,6 +25,7 @@
 #include <wx/reading.hpp>
 #include <wx/ring_buffer.hpp>
 #include <wx/telemetry.hpp>
+#include <wx/zambretti.hpp>
 
 #include "config.hpp"
 
@@ -130,16 +131,51 @@ void upload(std::string_view json) {
         Serial.printf("# upload: POST returned %d\n", status);
 }  // ~HttpSession closes the connection here, on every path above
 
+// The Zambretti forecast for the reading just pushed, and one '#' line
+// saying what it is or what it is still waiting for.
+std::optional<wx::ZambrettiForecast> zambretti_now(const std::optional<wx::Reading>& reading, std::int64_t unix_s) {
+    if constexpr (!wx::config::kTrendAvailable) {
+        Serial.println("# zambretti: off (the history is shorter than 3 h at this sample period)");
+        return std::nullopt;
+    } else {
+        const auto change = wx::pressure_change(g_history, wx::config::kTrendSlots);
+        const auto month = wx::month_from_unix(unix_s);
+        if (!reading || !change || !month) {
+            const auto have = std::chrono::duration_cast<std::chrono::minutes>(
+                wx::config::kSamplePeriod * static_cast<long>(g_history.size() - 1));
+            const auto need = std::chrono::duration_cast<std::chrono::minutes>(wx::config::kTrendWindow);
+            Serial.printf("# zambretti: waiting (%s; history %ld of %ld min)\n",
+                          !reading  ? "no reading this minute"
+                          : !month  ? "internet time not synced"
+                                    : "needs a reading from 3 h ago",
+                          static_cast<long>(have.count()), static_cast<long>(need.count()));
+            return std::nullopt;
+        }
+        const wx::Pressure sea_level = wx::to_sea_level(reading->pressure, wx::config::kStationAltitude);
+        const wx::PressureTrend trend = wx::classify_trend(*change);
+        const wx::ZambrettiForecast z = wx::zambretti(sea_level, trend, *month);
+        const auto trend_name = wx::to_string(trend);
+        Serial.printf("# zambretti: %c %s%.*s (sea level %.1f hPa, 3 h change %+.1f hPa, %.*s)\n", z.letter,
+                      z.exceptional ? "Exceptional weather, " : "", len(z.text), z.text.data(),
+                      static_cast<double>(sea_level.value), static_cast<double>(change->value), len(trend_name),
+                      trend_name.data());
+        return z;
+    }
+}
+
 void sample_once() {
     const auto result = g_sensor.read();
-    g_history.push(result ? std::optional<wx::Reading>{*result} : std::nullopt);
+    const std::optional<wx::Reading> reading = result ? std::optional<wx::Reading>{*result} : std::nullopt;
+    g_history.push(reading);
+    const std::int64_t unix_s = wall_clock_synced() ? static_cast<std::int64_t>(std::time(nullptr)) : 0;
 
     const wx::Packet packet{
         .firmware = wx::config::kFirmwareVersion,
         .seq = g_seq++,
-        .unix_s = wall_clock_synced() ? static_cast<std::int64_t>(std::time(nullptr)) : 0,
+        .unix_s = unix_s,
         .uptime_ms = std::chrono::duration_cast<std::chrono::milliseconds>(EspClock::now().time_since_epoch()).count(),
         .result = result,
+        .zambretti = zambretti_now(reading, unix_s),
     };
 
     std::array<char, 384> buffer{};

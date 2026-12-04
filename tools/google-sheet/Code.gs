@@ -20,6 +20,9 @@
  */
 
 const SHEET_NAME = 'readings';
+// The first columns, in this order. Any other field the board sends gets its
+// own column, appended the first time it appears, so new firmware fields
+// show up without editing this script.
 const COLUMNS = ['received_at', 'device', 'fw', 'seq', 't', 'uptime_ms', 'ok',
                  'temp_c', 'rh_pct', 'p_hpa', 'gas_kohm', 'error', 'raw'];
 
@@ -35,29 +38,45 @@ function doPost(e) {
     return reply_({ ok: false, error: 'expected a packet with a seq field' });
   }
 
-  const row = COLUMNS.map(function (column) {
-    if (column === 'received_at') return new Date().toISOString();
-    if (column === 'raw') return raw;
-    return column in packet ? packet[column] : '';
-  });
-
   // Serialize writers so rows never interleave (e.g. a burst of re-sent readings).
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
-    readingsSheet_().appendRow(row);
+    const sheet = readingsSheet_();
+    const header = headerFor_(sheet, packet);
+    const receivedAt = new Date().toISOString();
+    sheet.appendRow(header.map(function (column) {
+      if (column === 'received_at') return receivedAt;
+      if (column === 'raw') return raw;
+      const value = packet[column];
+      return value === undefined || value === null ? '' : value;  // null (e.g. no forecast yet) -> empty cell
+    }));
   } finally {
     lock.releaseLock();
   }
   return reply_({ ok: true });
 }
 
+/** The header row, extended with any field of `packet` it lacks. */
+function headerFor_(sheet, packet) {
+  const width = sheet.getLastColumn();
+  const header = sheet.getRange(1, 1, 1, width).getValues()[0];
+  const missing = Object.keys(packet).filter(function (key) { return header.indexOf(key) === -1; });
+  if (missing.length > 0) {
+    sheet.getRange(1, width + 1, 1, missing.length).setValues([missing]);
+    return header.concat(missing);
+  }
+  return header;
+}
+
 /** Opening the URL in a browser shows the row count and the latest row. */
 function doGet() {
   const sheet = readingsSheet_();
   const last = sheet.getLastRow();
-  const latest = last > 1 ? sheet.getRange(last, 1, 1, COLUMNS.length).getValues()[0] : null;
-  return reply_({ rows: Math.max(0, last - 1), columns: COLUMNS, latest: latest });
+  const width = sheet.getLastColumn();
+  const columns = sheet.getRange(1, 1, 1, width).getValues()[0];
+  const latest = last > 1 ? sheet.getRange(last, 1, 1, width).getValues()[0] : null;
+  return reply_({ rows: Math.max(0, last - 1), columns: columns, latest: latest });
 }
 
 function readingsSheet_() {

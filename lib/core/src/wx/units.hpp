@@ -41,6 +41,7 @@ struct Pressure;       // hPa
 struct Temperature;    // degrees Celsius
 struct RelHumidity;    // percent
 struct GasResistance;  // kilo-ohms
+struct Altitude;       // metres above mean sea level
 }  // namespace dim
 
 using Pressure = Point<dim::Pressure>;
@@ -49,6 +50,7 @@ using Temperature = Point<dim::Temperature>;
 using TemperatureDelta = Delta<dim::Temperature>;
 using RelHumidity = Point<dim::RelHumidity>;
 using GasResistance = Point<dim::GasResistance>;
+using Altitude = Point<dim::Altitude>;
 
 // Literals. Absolute values are range-checked at compile time: an
 // out-of-range literal calls a function that is not constexpr, which a
@@ -57,6 +59,7 @@ namespace literals {
 
 void pressure_outside_physical_range();     // deliberately never defined
 void temperature_outside_physical_range();  // deliberately never defined
+void altitude_outside_physical_range();     // deliberately never defined
 
 consteval Pressure operator""_hPa(long double v) {
     if (v < 300.0L || v > 1100.0L) pressure_outside_physical_range();
@@ -73,6 +76,12 @@ consteval Temperature operator""_degC(long double v) {
     return Temperature{static_cast<float>(v)};
 }
 consteval TemperatureDelta operator""_ddegC(long double v) { return TemperatureDelta{static_cast<float>(v)}; }
+
+// Metres above sea level: from the Dead Sea shore to a high mountain station.
+consteval Altitude operator""_m(long double v) {
+    if (v < -430.0L || v > 5000.0L) altitude_outside_physical_range();
+    return Altitude{static_cast<float>(v)};
+}
 
 }  // namespace literals
 }  // namespace wx

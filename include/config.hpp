@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <string_view>
 
+#include <wx/units.hpp>
+
 #ifndef WX_SAMPLE_SECONDS
 #define WX_SAMPLE_SECONDS 60
 #endif
@@ -39,6 +41,21 @@ static_assert(kSamplePeriod >= std::chrono::seconds{1}, "sample period must be a
 
 // 3 hours of history plus the current sample, at the 60 s cadence.
 inline constexpr std::size_t kHistorySlots = 181;
+
+// ---------------------------------------------------------------- Zambretti (Tier 0 baseline)
+// Elevation of the board, to turn station pressure into sea-level pressure.
+// PLACEHOLDER, not measured: set it to the house's elevation (about 0.12 hPa
+// per metre near sea level, so 30 m wrong = 3.6 hPa wrong). A push to main
+// is enough; the board picks it up over the air.
+using namespace wx::literals;  // unit literals such as 0.0_m, within wx::config only
+inline constexpr Altitude kStationAltitude = 0.0_m;
+
+// The trend Zambretti uses: pressure change over 3 hours, in samples.
+inline constexpr std::chrono::hours kTrendWindow{3};
+inline constexpr std::size_t kTrendSlots = static_cast<std::size_t>(kTrendWindow / kSamplePeriod);
+// With the 5 s demo period, 3 hours needs more slots than the history holds;
+// the forecast then simply stays empty.
+inline constexpr bool kTrendAvailable = kTrendSlots < kHistorySlots;
 
 inline constexpr std::chrono::milliseconds kWifiConnectTimeout{15'000};
 inline constexpr std::chrono::milliseconds kHttpTimeout{10'000};  // a TLS handshake alone can take seconds

@@ -15,6 +15,7 @@
 #include <wx/ring_buffer.hpp>
 #include <wx/telemetry.hpp>
 #include <wx/units.hpp>
+#include <wx/zambretti.hpp>
 
 using namespace wx;
 using namespace wx::literals;
@@ -95,6 +96,52 @@ static_assert(every_key_round_trips());
 static_assert(!is_secret(SettingKey::WifiSsid) && is_secret(SettingKey::WifiPassword) &&
               is_secret(SettingKey::UploadUrl) && is_secret(SettingKey::GithubToken));
 
+// ---------------------------------------------------------------- 1: Zambretti
+using std::chrono::December;
+using std::chrono::July;
+static_assert(classify_trend(2.0_dhPa) == PressureTrend::Rising);
+static_assert(classify_trend(-2.0_dhPa) == PressureTrend::Falling);
+static_assert(classify_trend(1.6_dhPa) == PressureTrend::Steady, "the threshold itself is still steady");
+static_assert(classify_trend(-1.0_dhPa) == PressureTrend::Steady);
+
+// Spot checks against the published tables (winter unless noted).
+static_assert(zambretti(1013.0_hPa, PressureTrend::Steady, December).letter == 'E');
+static_assert(zambretti(1013.0_hPa, PressureTrend::Steady, December).text == "Fine, possible showers");
+static_assert(zambretti(1013.0_hPa, PressureTrend::Rising, December).letter == 'C');
+static_assert(zambretti(1013.0_hPa, PressureTrend::Falling, December).letter == 'O');
+static_assert(zambretti(1013.0_hPa, PressureTrend::Falling, July).letter == 'R', "summer shifts a falling glass down");
+static_assert(zambretti(1045.0_hPa, PressureTrend::Steady, December).letter == 'A');
+static_assert(zambretti(955.0_hPa, PressureTrend::Falling, December).letter == 'Z');
+static_assert(!zambretti(1050.0_hPa, PressureTrend::Steady, December).exceptional, "top of the scale is ordinary");
+static_assert(zambretti(1060.0_hPa, PressureTrend::Steady, December).exceptional);
+static_assert(zambretti(940.0_hPa, PressureTrend::Falling, December).exceptional);
+
+constexpr bool every_forecast_is_a_letter() {
+    for (int p = 900; p <= 1100; ++p)
+        for (const auto t : {PressureTrend::Falling, PressureTrend::Steady, PressureTrend::Rising})
+            for (const auto m : {December, July}) {
+                const auto z = zambretti(Pressure{static_cast<float>(p)}, t, m);
+                if (z.letter < 'A' || z.letter > 'Z' || z.text.empty()) return false;
+            }
+    return true;
+}
+static_assert(every_forecast_is_a_letter(), "no pressure, trend or season indexes outside the tables");
+
+static_assert(month_from_unix(1'796'415'480) == December, "2026-12-04, from a logged reading");
+static_assert(!month_from_unix(0).has_value(), "no month before the clock syncs");
+
+constexpr bool trend_needs_both_ends() {
+    StaticRingBuffer<Reading, 4> h;
+    h.push(Reading{.pressure = 1010.0_hPa});
+    h.push(std::nullopt);
+    h.push(Reading{.pressure = 1012.0_hPa});
+    return pressure_change(h, 2) == 2.0_dhPa && !pressure_change(h, 1).has_value() &&
+           !pressure_change(h, 3).has_value();
+}
+static_assert(trend_needs_both_ends(), "a gap is missing data, never 'no change'");
+// Must not compile if uncommented:
+//   constexpr auto bad = 6000.0_m;   // outside -430..5000 m
+
 // ---------------------------------------------------------------- 3: runtime cases
 TEST_CASE("ring buffer reports lag in ticks, including failed reads") {
     StaticRingBuffer<int, 181> history;
@@ -123,7 +170,7 @@ TEST_CASE("telemetry formats a good reading") {
     const auto json = to_json(p, "node", buf);
     REQUIRE(json.has_value());
     CHECK(*json == R"({"device":"node","fw":"abc1234","seq":7,"t":1765000000,"uptime_ms":420000,"ok":true,)"
-                   R"("temp_c":21.50,"rh_pct":45.25,"p_hpa":1013.2500,"gas_kohm":120.50})");
+                   R"("temp_c":21.50,"rh_pct":45.25,"p_hpa":1013.2500,"gas_kohm":120.50,"zambretti":null})");
 }
 
 TEST_CASE("telemetry formats a failed read") {
@@ -131,7 +178,23 @@ TEST_CASE("telemetry formats a failed read") {
     std::array<char, 384> buf{};
     const auto json = to_json(p, "node", buf);
     REQUIRE(json.has_value());
-    CHECK(*json == R"({"device":"node","fw":"dev","seq":8,"t":0,"uptime_ms":1,"ok":false,"error":"read_failed"})");
+    CHECK(*json == R"({"device":"node","fw":"dev","seq":8,"t":0,"uptime_ms":1,"ok":false,"error":"read_failed","zambretti":null})");
+}
+
+TEST_CASE("sea-level pressure from station pressure") {
+    CHECK(to_sea_level(1000.0_hPa, 0.0_m).value == doctest::Approx(1000.0));
+    CHECK(to_sea_level(1000.0_hPa, 100.0_m).value == doctest::Approx(1011.938).epsilon(1e-5));
+}
+
+TEST_CASE("telemetry includes a Zambretti forecast when there is one") {
+    const Packet p{.firmware = "abc1234", .seq = 9, .unix_s = 1'796'415'480, .uptime_ms = 1,
+                   .result = Reading{.temperature = 21.5_degC, .humidity = RelHumidity{45.25f},
+                                     .pressure = 1013.25_hPa, .gas = GasResistance{120.5f}},
+                   .zambretti = zambretti(1013.0_hPa, PressureTrend::Steady, December)};
+    std::array<char, 384> buf{};
+    const auto json = to_json(p, "node", buf);
+    REQUIRE(json.has_value());
+    CHECK(json->ends_with(R"("gas_kohm":120.50,"zambretti":"E: Fine, possible showers"})"));
 }
 
 TEST_CASE("telemetry refuses to truncate") {
