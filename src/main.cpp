@@ -17,6 +17,7 @@
 #include <wx/command.hpp>
 #include <wx/hal/bme680_sensor.hpp>
 #include <wx/hal/esp_clock.hpp>
+#include <wx/hal/history_store.hpp>
 #include <wx/hal/http_session.hpp>
 #include <wx/hal/ota.hpp>
 #include <wx/hal/settings.hpp>
@@ -41,6 +42,17 @@ wx::hal::DeviceSettings g_settings;
 wx::hal::Bme680Sensor g_sensor{Wire};
 wx::hal::WifiLink g_wifi{g_settings.wifi_ssid.c_str(), g_settings.wifi_password.c_str()};
 wx::StaticRingBuffer<wx::Reading, wx::config::kHistorySlots> g_history;
+
+// Saved to flash every Nth push rather than every push, to limit flash wear.
+// A crash or power loss between saves loses at most this many minutes of
+// history, which is well within Zambretti's own trend tolerance (hours, not
+// minutes). kHistoryMaxAgeS gives the restore-on-boot check some slack beyond
+// the save interval itself, for the gap between the last save and the reboot.
+constexpr int kHistorySaveEveryNPushes = 10;
+constexpr std::int64_t kHistoryMaxAgeS =
+    std::chrono::duration_cast<std::chrono::seconds>(wx::config::kSamplePeriod * (kHistorySaveEveryNPushes + 2))
+        .count();
+int g_pushes_since_history_save = 0;
 
 EspClock::time_point g_next_tick{};
 EspClock::time_point g_next_update_check{};
@@ -168,6 +180,14 @@ void sample_once() {
     const std::optional<wx::Reading> reading = result ? std::optional<wx::Reading>{*result} : std::nullopt;
     g_history.push(reading);
     const std::int64_t unix_s = wall_clock_synced() ? static_cast<std::int64_t>(std::time(nullptr)) : 0;
+
+    // unix_s > 0 means the clock is synced: a snapshot timestamped 0 could
+    // never pass the staleness check on restore, so saving one would be
+    // pointless flash wear.
+    if (unix_s > 0 && ++g_pushes_since_history_save >= kHistorySaveEveryNPushes) {
+        g_pushes_since_history_save = 0;
+        if (!wx::hal::save_history(&g_history, sizeof(g_history), unix_s)) Serial.println("# history: save failed");
+    }
 
     const wx::Packet packet{
         .firmware = wx::config::kFirmwareVersion,
@@ -350,6 +370,18 @@ void setup() {
     }
 
     start_network();
+
+    if (wall_clock_synced()) {
+        const auto now_unix = static_cast<std::int64_t>(std::time(nullptr));
+        if (wx::hal::load_history(&g_history, sizeof(g_history), now_unix, kHistoryMaxAgeS)) {
+            Serial.printf("# history: restored %u of %u slots\n", static_cast<unsigned>(g_history.size()),
+                          static_cast<unsigned>(g_history.capacity()));
+        } else {
+            Serial.println("# history: no usable snapshot; starting fresh");
+        }
+    } else {
+        Serial.println("# history: clock not synced; starting fresh");
+    }
 
     const auto now = EspClock::now();
     if (wx::hal::awaiting_confirmation()) {
