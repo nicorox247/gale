@@ -10,6 +10,7 @@ version, `seq` gaps (missed uploads), all without the Google Sheet.
 ```sh
 # 1. the receiver (from the repo root)
 source .venv/bin/activate
+export DATABASE_URL=postgresql://...   # a Supabase project's connection string
 uvicorn server.receiver:app --host 0.0.0.0 --port 8000
 
 # 2. the dashboard

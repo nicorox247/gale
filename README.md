@@ -79,13 +79,15 @@ reboot
 ```
 
 ```sh
+export DATABASE_URL=postgresql://...   # a Supabase project's connection string
 caffeinate -i uvicorn server.receiver:app --host 0.0.0.0 --port 8000
 ```
 
-Find the Mac's IP with `ipconfig getifaddr en0`. Readings go to
-`data/wifi.jsonl`; open `http://localhost:8000/latest` to check. With Wi-Fi
-on, packets also carry NTP time in `t`; over USB only, `t` stays 0 and the
-logger's `received_at` is the timestamp.
+Find the Mac's IP with `ipconfig getifaddr en0`. Readings go into the
+`readings` table in Postgres (created automatically on first run); open
+`http://localhost:8000/latest` to check, or `dashboard/` for charts. With
+Wi-Fi on, packets also carry NTP time in `t`; over USB only, `t` stays 0 and
+the receiver's `received_at` is the timestamp.
 
 ## Other commands
 

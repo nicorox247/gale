@@ -1,0 +1,17 @@
+# Render Blueprint for server/receiver.py. In the Render dashboard:
+# New -> Blueprint -> point at this repo -> it reads this file.
+# DATABASE_URL isn't listed here (sync: false means "set it yourself in the
+# dashboard") since a Supabase connection string is a secret, not something
+# to commit.
+services:
+  - type: web
+    name: wx-receiver
+    runtime: python
+    plan: free
+    buildCommand: pip install -r server/requirements.txt
+    startCommand: uvicorn server.receiver:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
