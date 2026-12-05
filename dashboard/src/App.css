@@ -10,6 +10,8 @@
   --series-1: #257de0; /* blue */
   --series-3: #00b894; /* aqua */
   --status-good: #0aac23;
+  --status-warning: #fbb315;
+  --status-serious: #f18a59;
   --status-critical: #dc3c3d;
 
   background: var(--page-plane);
@@ -31,6 +33,8 @@
     --series-1: #338ced;
     --series-3: #00a888;
     --status-good: #0aac23;
+    --status-warning: #fbb315;
+    --status-serious: #f18a59;
     --status-critical: #eb6263;
   }
 }
@@ -208,4 +212,139 @@
 .metric-table th {
   color: var(--text-secondary);
   font-weight: 500;
+}
+
+/* -------------------------------------------------------------------- tabs */
+.tab-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab-button {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 8px 4px;
+  margin-right: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.tab-button.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--series-1);
+}
+
+/* ----------------------------------------------------------------- forecast */
+.forecast-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.forecast-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.forecast-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.status-good-bg {
+  background: var(--status-good);
+}
+
+.status-warning-bg {
+  background: var(--status-warning);
+}
+
+.status-serious-bg {
+  background: var(--status-serious);
+}
+
+.status-critical-bg {
+  background: var(--status-critical);
+}
+
+.forecast-badge.status-warning-bg,
+.forecast-badge.status-serious-bg {
+  /* These two steps are sub-3:1 on the light surface by design (see
+     references/palette.md); dark text on the badge itself keeps the letter
+     readable regardless. */
+  color: #2b1d00;
+}
+
+.forecast-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.forecast-category {
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.forecast-meta {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.forecast-history {
+  margin-top: 20px;
+}
+
+.forecast-history h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin: 0 0 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.forecast-history-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--gridline);
+  font-size: 13px;
+}
+
+.forecast-history-row:last-child {
+  border-bottom: none;
+}
+
+.forecast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.forecast-history-time {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  width: 84px;
+  flex-shrink: 0;
 }

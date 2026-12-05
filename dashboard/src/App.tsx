@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import "./App.css";
 import { fetchHealth, fetchHistory, type Health, type Packet } from "./api";
+import { ForecastCard } from "./components/ForecastCard";
 import { MetricChart, type MetricPoint } from "./components/MetricChart";
 import { StatusBanner } from "./components/StatusBanner";
+
+type Tab = "readings" | "forecast";
 
 const POLL_MS = 5000;
 
@@ -16,6 +19,7 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [packets, setPackets] = useState<Packet[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("readings");
 
   useEffect(() => {
     let cancelled = false;
@@ -51,18 +55,42 @@ export default function App() {
 
       <StatusBanner health={health} />
 
-      <div className="metric-grid">
-        <MetricChart title="Temperature" unit="°C" color="var(--series-1)" points={toPoints(packets, "temp_c")} />
-        <MetricChart title="Humidity" unit="%" color="var(--series-3)" points={toPoints(packets, "rh_pct")} />
-        <MetricChart
-          title="Pressure"
-          unit=" hPa"
-          color="var(--series-1)"
-          decimals={2}
-          points={toPoints(packets, "p_hpa")}
-        />
-        <MetricChart title="Gas resistance" unit=" kΩ" color="var(--series-3)" points={toPoints(packets, "gas_kohm")} />
+      <div className="tab-row">
+        <button
+          className={`tab-button ${tab === "readings" ? "active" : ""}`}
+          onClick={() => setTab("readings")}
+        >
+          Live readings
+        </button>
+        <button
+          className={`tab-button ${tab === "forecast" ? "active" : ""}`}
+          onClick={() => setTab("forecast")}
+        >
+          Forecast
+        </button>
       </div>
+
+      {tab === "readings" ? (
+        <div className="metric-grid">
+          <MetricChart title="Temperature" unit="°C" color="var(--series-1)" points={toPoints(packets, "temp_c")} />
+          <MetricChart title="Humidity" unit="%" color="var(--series-3)" points={toPoints(packets, "rh_pct")} />
+          <MetricChart
+            title="Pressure"
+            unit=" hPa"
+            color="var(--series-1)"
+            decimals={2}
+            points={toPoints(packets, "p_hpa")}
+          />
+          <MetricChart
+            title="Gas resistance"
+            unit=" kΩ"
+            color="var(--series-3)"
+            points={toPoints(packets, "gas_kohm")}
+          />
+        </div>
+      ) : (
+        <ForecastCard packets={packets} />
+      )}
     </div>
   );
 }

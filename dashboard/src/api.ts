@@ -15,6 +15,9 @@ export interface Packet {
   p_hpa?: number;
   gas_kohm?: number;
   error?: string;
+  // "<letter>: <text>", e.g. "O: Showery, becoming less settled". Null until
+  // the board has 3 h of history and a synced clock (see zambretti.hpp).
+  zambretti?: string | null;
   received_at: string;
 }
 
