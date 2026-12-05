@@ -71,9 +71,9 @@ static_assert(kLoopWatchdogTimeout > 3 * kHttpTimeout, "connect + send + receive
 // files; the board reads them through the GitHub contents API with a
 // read-only token.
 inline constexpr char kFirmwareVersionUrl[] =
-    "https://api.github.com/repos/Radyko/gale/contents/version.txt?ref=firmware";
+    "https://api.github.com/repos/nicorox247/gale/contents/version.txt?ref=firmware";
 inline constexpr char kFirmwareImageUrl[] =
-    "https://api.github.com/repos/Radyko/gale/contents/firmware.bin?ref=firmware";
+    "https://api.github.com/repos/nicorox247/gale/contents/firmware.bin?ref=firmware";
 
 inline constexpr std::chrono::minutes kUpdateCheckPeriod{1};
 static_assert(kUpdateCheckPeriod % kSamplePeriod == std::chrono::seconds{0},

@@ -1,18 +1,27 @@
 # TODO
 
-## Deployment (in progress)
+## Deployment (done)
 
-- [ ] Radyko grants the Render GitHub App access to this repo, then invites
-      you to the Render Team (see conversation/notes — repo ownership can't
-      be delegated around this, it's a one-time ~1 minute step on his end).
-- [ ] Deploy `server/receiver.py` on Render from `render.yaml` (Blueprint);
-      set `DATABASE_URL` in the service's Environment tab.
+- [x] Repo transferred from Radyko to nicorox247 (Vercel's GitHub App kept
+      failing to link under Radyko's ownership; transferring was simpler
+      than chasing that down).
+- [x] `server/receiver.py` deployed on Render (`render.yaml`), backed by
+      Supabase Postgres — confirmed live at https://wx-receiver.onrender.com
+      (`/health` shows real packets arriving).
+- [x] Board's `github_token` reissued under nicorox247 after the transfer
+      (the old one, from Radyko's account, lost repo access post-transfer —
+      confirmed via `contents/version.txt?ref=firmware` returning 200).
+- [x] `kFirmwareVersionUrl`/`kFirmwareImageUrl` in `include/config.hpp`
+      repointed from `Radyko/gale` to `nicorox247/gale` (was relying on
+      GitHub's redirect before; now explicit). Needs a firmware push through
+      CI to actually reach the board.
 - [ ] Deploy `dashboard/` on Vercel: root directory `dashboard`, env var
-      `VITE_API_BASE` = the Render service's public URL.
-- [ ] Once both URLs exist, set `CORS_ORIGINS` on Render to the Vercel
+      `VITE_API_BASE=https://wx-receiver.onrender.com`. Should be unblocked
+      now that nicorox247 owns the repo outright.
+- [ ] Once the Vercel URL exists, set `CORS_ORIGINS` on Render to that
       origin (it's wide open to `*` for now, fine for local dev only).
-- [ ] Over USB: `set url https://<render-url>/ingest` + `reboot`, so the
-      board posts to the public receiver instead of a laptop's LAN IP.
+- [ ] Over USB: `set url https://wx-receiver.onrender.com/ingest` + `reboot`,
+      so the board posts to the public receiver instead of a laptop's LAN IP.
 
 ## Google Sheet
 

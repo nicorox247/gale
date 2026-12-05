@@ -32,14 +32,14 @@ Check it: open the URL in a browser. You should see `{"rows":0,...}`.
 If you change `Code.gs` later, use **Deploy → Manage deployments → Edit →
 New version**; that keeps the same URL.
 
-### 2. The GitHub token (the repo owner, Radyko, about 2 minutes)
+### 2. The GitHub token (the repo owner, nicorox247, about 2 minutes)
 
 The repo is private, so the board needs a token to read the firmware. Only
 the repo owner can create one scoped to this repo.
 
 1. GitHub → **Settings → Developer settings → Personal access tokens →
    Fine-grained tokens → Generate new token.**
-2. Resource owner: **Radyko**. Repository access: **Only select repositories →
+2. Resource owner: **nicorox247**. Repository access: **Only select repositories →
    gale**. Permissions: **Contents: Read-only**, nothing else. Expiration:
    after the course ends.
 3. Copy the token (`github_pat_...`) and send it privately to whoever sets up
