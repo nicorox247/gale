@@ -141,7 +141,9 @@ with `update` typed over USB (which also retries a rejected version).
 - **USB only:** with no `ssid` stored the board just prints readings on USB,
   and `python server/serial_logger.py` logs them, as before.
 - **A Mac on the same network instead of the Sheet:** `set url
-  http://<mac-ip>:8000/ingest` and run `server/receiver.py`.
+  http://<mac-ip>:8000/ingest` and run `server/receiver.py`. Pair it with
+  `dashboard/` for live charts and a device-health view instead of reading
+  raw rows — see [dashboard/README.md](../dashboard/README.md).
 
 ## Troubleshooting
 

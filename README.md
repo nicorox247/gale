@@ -107,6 +107,7 @@ logger's `received_at` is the timestamp.
 | `.github/workflows/` | CI: host tests, firmware build, publish for over-the-air updates. |
 | `test/` | Host tests: compile-time checks and doctest cases. |
 | `server/` | Mac side: serial logger and Wi-Fi receiver. |
+| `dashboard/` | React dashboard for the Wi-Fi receiver: live charts and device health. See [dashboard/README.md](dashboard/README.md). |
 
 ## Troubleshooting
 

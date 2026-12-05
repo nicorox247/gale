@@ -1,0 +1,42 @@
+// Talks to server/receiver.py. Point VITE_API_BASE at wherever that's
+// running (see .env.example) — a laptop on your bench now, a public host
+// later, no code changes either way.
+const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000";
+
+export interface Packet {
+  device?: string;
+  fw?: string;
+  seq?: number;
+  t?: number;
+  uptime_ms?: number;
+  ok?: boolean;
+  temp_c?: number;
+  rh_pct?: number;
+  p_hpa?: number;
+  gas_kohm?: number;
+  error?: string;
+  received_at: string;
+}
+
+export interface Health {
+  online: boolean;
+  reason: string | null;
+  last_seen: string | null;
+  seq?: number;
+  firmware?: string;
+  device?: string;
+  ok?: boolean;
+  gaps_in_history?: number;
+  packets_in_history?: number;
+}
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`);
+  if (!res.ok) throw new Error(`${path} -> HTTP ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+export const fetchHealth = () => getJson<Health>("/health");
+
+export const fetchHistory = (limit = 200) =>
+  getJson<{ count: number; packets: Packet[] }>(`/history?limit=${limit}`).then((r) => r.packets);
