@@ -4,10 +4,12 @@ An ESP32-S3 reads a BME680 once a minute and streams each reading as one line
 of JSON over USB and, optionally, Wi-Fi. This is the logging stage of the
 Design Using C++ weather-nowcaster project.
 
-**The deployed board** runs on wall power on a house Wi-Fi network, sends
-every reading to the team's Google Sheet, and installs new firmware from
-GitHub on its own after each push to `main`. Setup and day-to-day use:
-[tools/README.md](tools/README.md).
+**The deployed board** runs on wall power on a house Wi-Fi network, posts
+every reading to a public receiver (`server/receiver.py`, hosted on Render,
+backed by Supabase Postgres), and installs new firmware from GitHub on its
+own after each push to `main`. No laptop needs to be on or nearby. Live
+readings and device health: [the dashboard](https://gale-sigma.vercel.app).
+Setup and day-to-day use: [tools/README.md](tools/README.md).
 
 ## Quick start (about 10 minutes)
 
@@ -67,15 +69,31 @@ caffeinate -i python server/serial_logger.py
 Readings go to `data/serial.jsonl`. The logger reconnects if the board is
 unplugged and plugged back in.
 
-**Over Wi-Fi, to a Mac on the same network.** Store the network and the
-Mac's address on the board (once; they survive reflashing), then run the
-receiver:
+**Over Wi-Fi, to the public receiver (no laptop needed).** This is what the
+deployed board uses. Store the network and the receiver's URL on the board
+(once; they survive reflashing) — easiest with `tools/provision.py`
+(`tools/README.md`), or by hand:
 
 ```text
 set ssid <network>
 set pass <password>
-set url http://<mac-ip>:8000/ingest
+set url https://<your-receiver>.onrender.com/ingest
 reboot
+```
+
+The receiver itself (`server/receiver.py`) runs continuously on Render, not
+on anyone's laptop — see `render.yaml` for the Blueprint, and set
+`DATABASE_URL` (a Supabase project's connection string) and `CORS_ORIGINS`
+(the dashboard's origin, once it's deployed) in the service's Environment
+tab. Readings go into the `readings` table in Postgres (created
+automatically on first run); open `https://<your-receiver>.onrender.com/latest`
+to check, or the dashboard for charts.
+
+**Over Wi-Fi, to a Mac on the same network (local testing).** Same as
+above, but point `url` at a laptop instead and run the receiver locally:
+
+```text
+set url http://<mac-ip>:8000/ingest
 ```
 
 ```sh
@@ -83,11 +101,9 @@ export DATABASE_URL=postgresql://...   # a Supabase project's connection string
 caffeinate -i uvicorn server.receiver:app --host 0.0.0.0 --port 8000
 ```
 
-Find the Mac's IP with `ipconfig getifaddr en0`. Readings go into the
-`readings` table in Postgres (created automatically on first run); open
-`http://localhost:8000/latest` to check, or `dashboard/` for charts. With
-Wi-Fi on, packets also carry NTP time in `t`; over USB only, `t` stays 0 and
-the receiver's `received_at` is the timestamp.
+Find the Mac's IP with `ipconfig getifaddr en0`. With Wi-Fi on, packets also
+carry NTP time in `t`; over USB only, `t` stays 0 and the receiver's
+`received_at` is the timestamp.
 
 ## Other commands
 
@@ -120,4 +136,8 @@ the receiver's `received_at` is the timestamp.
 | `i2c: no devices found` | SDA/SCL swapped, sensor not on 3V3/GND, or a loose jumper |
 | `wifi: not connected` | The S3 only joins 2.4 GHz networks; eduroam (WPA2-Enterprise) is not supported, so use home Wi-Fi or a hotspot |
 | `upload: POST returned -1` | Wrong URL (`show`, then `set url ...`), receiver not running, or the macOS firewall blocked it |
+| `upload: POST returned 404` | The board's stored `url` doesn't point at `/ingest` on a running receiver — check `show`, and that nothing stale got resent (see below) |
+| Dashboard briefly says the receiver is unreachable after it's been idle | Render's free tier spins a service down after inactivity; the first request wakes it and can take ~30-60s |
+| Dashboard says the receiver is unreachable but `curl .../health` works fine | An ad/tracker blocker (Brave Shields, uBlock, etc.) may be blocking the browser's cross-origin request; try disabling it for the dashboard's origin |
+| `tools/provision.py` reverted a setting you didn't mean to touch | It resends every value currently in `.env` on each run, not just the one you changed — keep `.env` in sync with what the board should actually have before running it |
 | `Resource busy` from the logger | `pio device monitor` still has the port open |

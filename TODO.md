@@ -6,22 +6,28 @@
       failing to link under Radyko's ownership; transferring was simpler
       than chasing that down).
 - [x] `server/receiver.py` deployed on Render (`render.yaml`), backed by
-      Supabase Postgres — confirmed live at https://wx-receiver.onrender.com
-      (`/health` shows real packets arriving).
+      Supabase Postgres. Render's free tier doesn't support Team invites, so
+      this is its own service under nicorox247 (`wx-receiver-f93z`), separate
+      from the teammate's original one — that one can be spun down.
 - [x] Board's `github_token` reissued under nicorox247 after the transfer
       (the old one, from Radyko's account, lost repo access post-transfer —
       confirmed via `contents/version.txt?ref=firmware` returning 200).
 - [x] `kFirmwareVersionUrl`/`kFirmwareImageUrl` in `include/config.hpp`
       repointed from `Radyko/gale` to `nicorox247/gale` (was relying on
-      GitHub's redirect before; now explicit). Needs a firmware push through
-      CI to actually reach the board.
-- [ ] Deploy `dashboard/` on Vercel: root directory `dashboard`, env var
-      `VITE_API_BASE=https://wx-receiver.onrender.com`. Should be unblocked
-      now that nicorox247 owns the repo outright.
-- [ ] Once the Vercel URL exists, set `CORS_ORIGINS` on Render to that
-      origin (it's wide open to `*` for now, fine for local dev only).
-- [ ] Over USB: `set url https://wx-receiver.onrender.com/ingest` + `reboot`,
-      so the board posts to the public receiver instead of a laptop's LAN IP.
+      GitHub's redirect before; now explicit). Shipped through CI, confirmed
+      the board can read `version.txt`/`firmware.bin` under the new path.
+- [x] `dashboard/` deployed on Vercel at https://gale-sigma.vercel.app, env
+      var `VITE_API_BASE=https://wx-receiver-f93z.onrender.com`.
+- [x] `CORS_ORIGINS` on Render set to `https://gale-sigma.vercel.app`
+      (exact match, no trailing slash — confirmed unrelated origins now get
+      no `access-control-allow-origin` header back).
+- [x] Board's `url` repointed to `https://wx-receiver-f93z.onrender.com/ingest`
+      via `tools/provision.py` — confirmed posting without a laptop involved.
+      (Gotcha hit along the way: re-running `provision.py` for an unrelated
+      setting resends *every* value currently in `.env`, so a stale
+      `WX_UPLOAD_URL` silently reverted the board back to the old Google
+      Sheet URL. Keep `.env` in sync with whatever the board should actually
+      be pointed at before every run.)
 
 ## Google Sheet
 
