@@ -5,22 +5,42 @@ export interface MetricPoint {
   value: number;
 }
 
+// An alternate unit to toggle between, e.g. °F vs °C. `convert` takes the
+// point's original value (whatever unit `points` is already in) and returns
+// the display value for this option.
+export interface UnitOption {
+  label: string;
+  convert: (value: number) => number;
+}
+
 interface Props {
   title: string;
   unit: string;
   color: string; // one categorical slot, fixed per metric — this is a single-series chart, so no legend box
   points: MetricPoint[];
   decimals?: number;
+  // When given, a small toggle replaces the static `unit` label; `points` are
+  // still passed in their original unit and converted per the active option.
+  units?: UnitOption[];
+  defaultUnitIndex?: number;
 }
 
 const WIDTH = 560;
 const HEIGHT = 160;
 const PAD = { top: 12, right: 12, bottom: 20, left: 44 };
 
-export function MetricChart({ title, unit, color, points, decimals = 1 }: Props) {
+export function MetricChart({ title, unit, color, points: rawPoints, decimals = 1, units, defaultUnitIndex = 0 }: Props) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [showTable, setShowTable] = useState(false);
+  const [unitIndex, setUnitIndex] = useState(defaultUnitIndex);
   const svgRef = useRef<SVGSVGElement>(null);
+
+  const activeUnit = units ? units[unitIndex] : null;
+  const displayUnit = activeUnit ? activeUnit.label : unit;
+  const points = useMemo(
+    () => (activeUnit ? rawPoints.map((p) => ({ t: p.t, value: activeUnit.convert(p.value) })) : rawPoints),
+    [rawPoints, activeUnit]
+  );
 
   const plot = useMemo(() => {
     if (points.length === 0) return null;
@@ -85,8 +105,25 @@ export function MetricChart({ title, unit, color, points, decimals = 1 }: Props)
         <span className="metric-title">{title}</span>
         <span className="metric-value" style={{ color: "var(--text-primary)" }}>
           {latest.value.toFixed(decimals)}
-          <span className="metric-unit">{unit}</span>
+          <span className="metric-unit">{displayUnit}</span>
         </span>
+      </div>
+
+      {/* Always rendered, even with no units to toggle: reserves the same
+          vertical space on every card so Temperature isn't taller than
+          Humidity/Pressure/Gas just because it alone has buttons here. */}
+      <div className="unit-toggle" role="group" aria-label={units ? `${title} unit` : undefined}>
+        {units?.map((u, i) => (
+          <button
+            key={u.label}
+            type="button"
+            className={`unit-toggle-button ${i === unitIndex ? "active" : ""}`}
+            aria-pressed={i === unitIndex}
+            onClick={() => setUnitIndex(i)}
+          >
+            {u.label}
+          </button>
+        ))}
       </div>
 
       <svg
@@ -96,7 +133,7 @@ export function MetricChart({ title, unit, color, points, decimals = 1 }: Props)
         onPointerMove={handleMove}
         onPointerLeave={() => setHoverIndex(null)}
         role="img"
-        aria-label={`${title} over time, latest ${latest.value.toFixed(decimals)} ${unit}`}
+        aria-label={`${title} over time, latest ${latest.value.toFixed(decimals)} ${displayUnit}`}
       >
         {plot.gridLines.map((g, i) => (
           <g key={i}>
@@ -129,7 +166,7 @@ export function MetricChart({ title, unit, color, points, decimals = 1 }: Props)
       </svg>
 
       <div className="metric-tooltip" aria-live="polite">
-        <strong>{hovered.value.toFixed(decimals)}{unit}</strong>
+        <strong>{hovered.value.toFixed(decimals)}{displayUnit}</strong>
         <span>{hovered.t.toLocaleTimeString()}</span>
       </div>
 
@@ -142,7 +179,7 @@ export function MetricChart({ title, unit, color, points, decimals = 1 }: Props)
           <thead>
             <tr>
               <th>Time</th>
-              <th>{title} ({unit})</th>
+              <th>{title} ({displayUnit})</th>
             </tr>
           </thead>
           <tbody>

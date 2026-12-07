@@ -20,6 +20,29 @@
   padding: 24px 32px 48px;
 }
 
+/* Tailwind's sm breakpoint (640px), in plain CSS — no new build tooling for
+   one phone-width tweak. The grid itself is already fluid (minmax() already
+   reflows to one column on a narrow screen); this just reclaims the side
+   padding and shrinks the header so content isn't squeezed on a phone. */
+@media (max-width: 640px) {
+  .app {
+    padding: 16px 12px 32px;
+  }
+
+  .app-header h1 {
+    font-size: 19px;
+  }
+
+  .status-banner {
+    font-size: 13px;
+    padding: 10px 12px;
+  }
+
+  .metric-grid > * {
+    flex-basis: 100%;
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   .app {
     color-scheme: dark;
@@ -39,6 +62,28 @@
   }
 }
 
+/* Sticky nav bar: cancels .app's own top/side padding so it spans full
+   width while stuck to the viewport, then re-adds the same padding amounts
+   so its content lines up with everything below it. */
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex-wrap: wrap;
+  background: var(--page-plane);
+  margin: -24px -32px 20px;
+  padding: 16px 32px;
+  border-bottom: 1px solid var(--border);
+}
+
+.app-title-group {
+  display: flex;
+  flex-direction: column;
+}
+
 .app-header h1 {
   margin: 0;
   font-size: 22px;
@@ -46,9 +91,68 @@
 }
 
 .app-subtitle {
-  margin: 4px 0 20px;
+  margin: 2px 0 0;
   color: var(--text-secondary);
-  font-size: 14px;
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .app-header {
+    margin: -16px -12px 20px;
+    padding: 12px;
+  }
+}
+
+/* ------------------------------------------------------------ digital clock */
+.digital-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: #0d1210;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 4px 12px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.digital-clock-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.digital-clock-icon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f1e8;
+  border-radius: 10px;
+  padding: 6px;
+  flex-shrink: 0;
+}
+
+.digital-clock-icon {
+  width: 36px;
+  height: 36px;
+  display: block;
+}
+
+.digital-clock-time {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: #ffffff;
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.5), 0 0 14px rgba(255, 255, 255, 0.25);
+  font-variant-numeric: tabular-nums;
+}
+
+.digital-clock-meta {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: #ffffff;
+  opacity: 0.6;
 }
 
 /* ---------------------------------------------------------- status banner */
@@ -102,10 +206,53 @@
 }
 
 /* ---------------------------------------------------------------- metrics */
+/* Flexbox, not Grid: Grid's columns are shared tracks, so the forecast
+   widget and the metric tiles were forced to the same width (shrinking one
+   to fix a gap always shrank the other). Flex items each carry their own
+   basis, so each can be sized independently while still wrapping. */
 .metric-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start; /* so a short tile doesn't stretch to match a taller neighbor */
   gap: 16px;
+}
+
+.forecast-grid-item {
+  flex: 1 1 420px; /* its own basis — independent of the metric tiles' size */
+  min-width: 0; /* let it shrink below content size on a narrow screen */
+}
+
+.metric-card {
+  flex: 1 1 340px; /* bigger than the forecast widget's basis isn't the point;
+    this is sized for chart/text readability on its own terms */
+  max-width: 480px; /* without this, a lone card or two left on the last row
+    (flex-grow: 1) claims all the row's leftover space and balloons */
+  min-width: 0;
+}
+
+.forecast-card {
+  min-height: 380px; /* ~a third taller than a plain metric tile's ~290px */
+  /* Deliberately not flex/flex-grow internally: a child stretching to fill
+     min-height shifts position the moment real content (the opened legend)
+     exceeds that height and the "extra space" it was filling disappears.
+     Plain block flow instead: content stacks top-down at a fixed position,
+     and any leftover height is just blank space below the last element. */
+}
+
+@media (max-width: 1024px) {
+  .metric-card {
+    max-width: 420px;
+  }
+}
+
+@media (max-width: 640px) {
+  .forecast-card {
+    min-height: 0;
+  }
+
+  .metric-card {
+    max-width: none; /* single-column stack: let it take the full row */
+  }
 }
 
 .metric-card {
@@ -144,6 +291,32 @@
 .metric-empty {
   color: var(--text-secondary);
   font-size: 13px;
+}
+
+.unit-toggle {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 8px;
+  min-height: 24px; /* reserved even when empty, so cards without a unit
+    toggle (Humidity, Pressure, Gas) stay exactly as tall as Temperature's */
+}
+
+.unit-toggle-button {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  opacity: 0.5;
+  cursor: pointer;
+}
+
+.unit-toggle-button.active {
+  color: var(--text-primary);
+  border-color: var(--series-1);
+  opacity: 1;
 }
 
 .metric-svg {
@@ -212,31 +385,6 @@
 .metric-table th {
   color: var(--text-secondary);
   font-weight: 500;
-}
-
-/* -------------------------------------------------------------------- tabs */
-.tab-row {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--border);
-}
-
-.tab-button {
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  padding: 8px 4px;
-  margin-right: 20px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.tab-button.active {
-  color: var(--text-primary);
-  border-bottom-color: var(--series-1);
 }
 
 /* ----------------------------------------------------------------- forecast */
@@ -347,4 +495,62 @@
   font-variant-numeric: tabular-nums;
   width: 84px;
   flex-shrink: 0;
+}
+
+.forecast-legend {
+  margin-top: 16px;
+  border-top: 1px solid var(--gridline);
+  padding-top: 12px;
+}
+
+.forecast-legend summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.forecast-legend summary::-webkit-details-marker {
+  display: none;
+}
+
+.forecast-legend summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--text-secondary);
+}
+
+.forecast-legend[open] summary::before {
+  content: "▾";
+}
+
+.legend-table {
+  width: 100%;
+  margin-top: 10px;
+  font-size: 12px;
+  border-collapse: collapse;
+  max-height: 260px;
+  display: block;
+  overflow-y: auto;
+}
+
+.legend-table th,
+.legend-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--gridline);
+}
+
+.legend-table th {
+  color: var(--text-secondary);
+  font-weight: 500;
+  position: sticky;
+  top: 0;
+  background: var(--surface-1);
+}
+
+.legend-row-current {
+  font-weight: 600;
 }

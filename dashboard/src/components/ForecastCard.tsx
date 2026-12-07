@@ -27,11 +27,75 @@ interface Parsed {
   status: Status;
 }
 
+// Mirrors lib/core/src/wx/zambretti.hpp's kText, in the same A..Z order.
+// Kept in sync by hand: the board, not the dashboard, is the source of
+// truth for the actual forecast text it sends.
+const LEGEND: { letter: string; text: string; status: Status }[] = [
+  "Settled fine",
+  "Fine weather",
+  "Becoming fine",
+  "Fine, becoming less settled",
+  "Fine, possible showers",
+  "Fairly fine, improving",
+  "Fairly fine, possible showers early",
+  "Fairly fine, showery later",
+  "Showery early, improving",
+  "Changeable, mending",
+  "Fairly fine, showers likely",
+  "Rather unsettled clearing later",
+  "Unsettled, probably improving",
+  "Showery, bright intervals",
+  "Showery, becoming less settled",
+  "Changeable, some rain",
+  "Unsettled, short fine intervals",
+  "Unsettled, rain later",
+  "Unsettled, some rain",
+  "Mostly very unsettled",
+  "Occasional rain, worsening",
+  "Rain at times, very unsettled",
+  "Rain at frequent intervals",
+  "Rain, very unsettled",
+  "Stormy, may improve",
+  "Stormy, much rain",
+].map((text, i) => {
+  const letter = String.fromCharCode("A".charCodeAt(0) + i);
+  return { letter, text, status: statusFor(letter) };
+});
+
 function parse(zambretti: string): Parsed {
   const sep = zambretti.indexOf(": ");
   const letter = sep > 0 ? zambretti.slice(0, sep) : zambretti;
   const text = sep > 0 ? zambretti.slice(sep + 2) : "";
   return { letter, text, status: statusFor(letter) };
+}
+
+function Legend({ currentLetter }: { currentLetter?: string }) {
+  return (
+    <details className="forecast-legend">
+      <summary>Zambretti legend (A-Z)</summary>
+      <table className="legend-table">
+        <thead>
+          <tr>
+            <th>Letter</th>
+            <th>Forecast</th>
+            <th>Category</th>
+          </tr>
+        </thead>
+        <tbody>
+          {LEGEND.map((row) => (
+            <tr key={row.letter} className={row.letter === currentLetter ? "legend-row-current" : undefined}>
+              <td>{row.letter}</td>
+              <td>{row.text}</td>
+              <td>
+                <span className={`forecast-dot status-${row.status}-bg`} aria-hidden="true" />{" "}
+                {STATUS_LABEL[row.status]}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
 }
 
 export function ForecastCard({ packets }: { packets: Packet[] }) {
@@ -46,6 +110,7 @@ export function ForecastCard({ packets }: { packets: Packet[] }) {
           Waiting (needs 3 h of continuous pressure history and a synced clock — see the board's own{" "}
           <code>zambretti: waiting</code> log line).
         </p>
+        <Legend />
       </div>
     );
   }
@@ -93,6 +158,8 @@ export function ForecastCard({ packets }: { packets: Packet[] }) {
           ))}
         </div>
       )}
+
+      <Legend currentLetter={latest.letter} />
     </div>
   );
 }
