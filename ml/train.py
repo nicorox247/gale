@@ -4,14 +4,21 @@ Zambretti's counterpart, but learned instead of a hand-coded table.
 
 Two label modes, picked with --label-mode (default sky4):
   sky4         4 classes: clear/cloudy/rain/storm.
-  rain-binary  2 classes: no_rain/rain. A fallback: if sky4 turns out to be
-               too hard to call reliably (4-way weather nowcasting from
-               pressure/temp/humidity alone is a stretch), this collapses
-               the same labels to the much easier rain-vs-not question,
-               which should be noticeably more accurate. Re-run with
-               --label-mode rain-binary to regenerate nn_weights.hpp this
-               way; lib/core/src/wx/nn_forecast.hpp reads kClassCount from
-               the header, so nothing on the firmware side needs to change.
+  rain-binary  2 classes: no_rain/rain. The much easier rain-vs-not question
+               (no clear/cloudy ambiguity, no near-unlearnable storm class at
+               0.4% of hours). Re-run with --label-mode rain-binary to
+               regenerate nn_weights.hpp this way; lib/core/src/wx/
+               nn_forecast.hpp reads kClassCount from the header, so nothing
+               on the firmware side needs to change.
+
+--class-weight controls how hard the loss tries to catch rare classes
+(storm, or rain in binary mode) at the cost of raw accuracy: "inverse" is
+most aggressive and can push accuracy below the majority-class baseline;
+"sqrt-inverse" (default) is a middle ground that still beats the baseline
+while keeping real recall on rain/storm; "none" chases raw accuracy only and
+mostly just learns to predict the commonest class. Evaluated after training
+against: the majority-class baseline, and a per-class precision/recall/
+confusion breakdown -- see evaluate().
 
 Trains on Manhattan's public historical weather record, not the board's own
 logs: the relationship (pressure/temperature/humidity trends -> what the sky
@@ -205,20 +212,49 @@ def time_based_split(features: pd.DataFrame, labels: pd.Series, val_fraction: fl
     )
 
 
+def class_weights_for(train_y: np.ndarray, n_classes: int, mode: str) -> torch.Tensor:
+    """How much the loss favors rare classes. "inverse" (most aggressive) can
+    wreck accuracy on the common classes to chase ones with a handful of
+    examples (see storm, at 0.4% of hours); "sqrt-inverse" softens that;
+    "none" just optimizes raw accuracy, which rewards always guessing the
+    commonest class."""
+    counts = np.bincount(train_y, minlength=n_classes).astype(np.float32)
+    if mode == "none":
+        return torch.ones(n_classes)
+    if mode == "sqrt-inverse":
+        return torch.tensor(np.sqrt(counts.sum() / np.maximum(counts, 1.0)))
+    assert mode == "inverse"
+    return torch.tensor(counts.sum() / np.maximum(counts, 1.0))
+
+
 def train_model(
     train_x: np.ndarray, train_y: np.ndarray, val_x: np.ndarray, val_y: np.ndarray,
-    n_classes: int, epochs: int, seed: int,
+    n_classes: int, epochs: int, seed: int, class_weight_mode: str, ordinal_weight: float,
 ) -> TinyMLP:
     torch.manual_seed(seed)
     model = TinyMLP(n_features=train_x.shape[1], n_classes=n_classes)
 
     # Clear/cloudy hours vastly outnumber storm hours (or, in rain-binary
-    # mode, no_rain vastly outnumbers rain); weight the loss by inverse
-    # class frequency so the model doesn't just learn to always predict the
-    # majority class.
-    counts = np.bincount(train_y, minlength=n_classes).astype(np.float32)
-    class_weight = torch.tensor(counts.sum() / np.maximum(counts, 1.0))
+    # mode, no_rain vastly outnumbers rain); weight the loss by class
+    # frequency (see class_weights_for) so the model doesn't just learn to
+    # always predict the majority class.
+    class_weight = class_weights_for(train_y, n_classes, class_weight_mode)
     loss_fn = nn.CrossEntropyLoss(weight=class_weight)
+
+    # The classes have a real order (clear < cloudy < rain < storm, same as
+    # Zambretti's A-Z is a severity scale, not an arbitrary label set), so
+    # "predicted storm, actual clear" is a much worse mistake than
+    # "predicted rain, actual storm" -- plain cross-entropy treats both as
+    # equally wrong. This adds the predicted distribution's expected squared
+    # rank distance from the true class, which plain cross-entropy ignores.
+    class_rank = torch.arange(n_classes, dtype=torch.float32)
+
+    def ordinal_penalty(logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        if ordinal_weight == 0.0:
+            return torch.tensor(0.0)
+        probabilities = torch.softmax(logits, dim=1)
+        rank_distance_sq = (class_rank.unsqueeze(0) - class_rank[targets].unsqueeze(1)) ** 2
+        return (probabilities * rank_distance_sq).sum(dim=1).mean()
 
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     train_x_t = torch.tensor(train_x, dtype=torch.float32)
@@ -232,14 +268,14 @@ def train_model(
         model.train()
         optimizer.zero_grad()
         logits = model(train_x_t)
-        loss = loss_fn(logits, train_y_t)
+        loss = loss_fn(logits, train_y_t) + ordinal_weight * ordinal_penalty(logits, train_y_t)
         loss.backward()
         optimizer.step()
 
         model.eval()
         with torch.no_grad():
             val_logits = model(val_x_t)
-            val_loss = loss_fn(val_logits, val_y_t).item()
+            val_loss = (loss_fn(val_logits, val_y_t) + ordinal_weight * ordinal_penalty(val_logits, val_y_t)).item()
             val_acc = (val_logits.argmax(dim=1) == val_y_t).float().mean().item()
 
         if val_loss < best_val_loss:
@@ -254,6 +290,36 @@ def train_model(
     assert best_state is not None
     model.load_state_dict(best_state)
     return model
+
+
+def evaluate(model: TinyMLP, train_y: np.ndarray, val_x: np.ndarray, val_y: np.ndarray, class_names: list[str]) -> None:
+    """Prints accuracy against the majority-class baseline (always predict
+    the commonest training label) and a per-class precision/recall/confusion
+    breakdown -- top-line accuracy alone hides whether a model is actually
+    any good at the classes that matter (e.g. rain, storm) or just coasting
+    on the common ones (clear, cloudy)."""
+    n_classes = len(class_names)
+    with torch.no_grad():
+        predicted = model(torch.tensor(val_x, dtype=torch.float32)).argmax(dim=1).numpy()
+
+    majority_class = np.bincount(train_y, minlength=n_classes).argmax()
+    majority_baseline_acc = float((val_y == majority_class).mean())
+    model_acc = float((predicted == val_y).mean())
+    print(f"  validation accuracy: {model_acc:.3f}  (majority-class baseline, always "
+          f"'{class_names[majority_class]}': {majority_baseline_acc:.3f})")
+
+    confusion = np.zeros((n_classes, n_classes), dtype=np.int64)  # rows = actual, cols = predicted
+    for actual, predicted_class in zip(val_y, predicted):
+        confusion[actual, predicted_class] += 1
+
+    print(f"  {'':10s}" + "".join(f"{name:>10s}" for name in class_names) + "   recall")
+    for i, name in enumerate(class_names):
+        row = confusion[i]
+        recall = row[i] / row.sum() if row.sum() > 0 else float("nan")
+        print(f"  actual {name:10s}" + "".join(f"{v:10d}" for v in row) + f"   {recall:.3f}")
+    print(f"  {'precision':10s}" + "".join(
+        f"{(confusion[i, i] / confusion[:, i].sum() if confusion[:, i].sum() > 0 else float('nan')):10.3f}"
+        for i in range(n_classes)))
 
 
 def format_float_array(values: np.ndarray) -> str:
@@ -318,12 +384,16 @@ inline constexpr std::array<float, kClassCount> kB3{{{format_float_array(fc3_b)}
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--years", type=int, default=8, help="years of history to train on")
+    parser.add_argument("--years", type=int, default=20, help="years of history to train on")
     parser.add_argument("--val-fraction", type=float, default=0.15)
     parser.add_argument("--epochs", type=int, default=400)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--refresh-data", action="store_true", help="re-fetch from Open-Meteo even if cached")
     parser.add_argument("--label-mode", choices=list(LABEL_MODE_CLASS_NAMES), default="sky4")
+    parser.add_argument("--class-weight", choices=["inverse", "sqrt-inverse", "none"], default="sqrt-inverse")
+    parser.add_argument("--ordinal-weight", type=float, default=0.0,
+                         help="penalize predictions by squared rank distance from the true class "
+                              "(sky4 only: clear < cloudy < rain < storm); 0 disables it")
     args = parser.parse_args()
     class_names = LABEL_MODE_CLASS_NAMES[args.label_mode]
 
@@ -345,7 +415,8 @@ def main() -> None:
     val_x = ((val_f - feature_mean) / feature_std).to_numpy(dtype=np.float32)
 
     model = train_model(train_x, train_l.to_numpy(), val_x, val_l.to_numpy(),
-                         len(class_names), args.epochs, args.seed)
+                         len(class_names), args.epochs, args.seed, args.class_weight, args.ordinal_weight)
+    evaluate(model, train_l.to_numpy(), val_x, val_l.to_numpy(), class_names)
     write_weights_header(model, feature_mean, feature_std, class_names)
 
 
