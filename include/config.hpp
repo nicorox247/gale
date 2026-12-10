@@ -39,16 +39,15 @@ inline constexpr int kSclPin = 9;
 inline constexpr std::chrono::seconds kSamplePeriod{WX_SAMPLE_SECONDS};
 static_assert(kSamplePeriod >= std::chrono::seconds{1}, "sample period must be at least 1 s");
 
-// 3 hours of history plus the current sample, at the 60 s cadence.
-inline constexpr std::size_t kHistorySlots = 181;
+// 6 hours of history plus the current sample, at the 60 s cadence.
+// Required by the MLP's 6 h pressure trend (DECISIONS.md D-004).
+inline constexpr std::size_t kHistorySlots = 361;
 
-// ---------------------------------------------------------------- Zambretti (Tier 0 baseline)
-// Elevation of the board, to turn station pressure into sea-level pressure.
-// PLACEHOLDER, not measured: set it to the house's elevation (about 0.12 hPa
-// per metre near sea level, so 30 m wrong = 3.6 hPa wrong). A push to main
-// is enough; the board picks it up over the air.
-using namespace wx::literals;  // unit literals such as 0.0_m, within wx::config only
-inline constexpr Altitude kStationAltitude = 0.0_m;
+// ---------------------------------------------------------------- Forecasters (Zambretti + MLP)
+// Elevation of the board at Broadway & W 113th St, Morningside Heights, NYC
+// (~35-40 m / 115-130 ft above sea level; DECISIONS.md D-009).
+using namespace wx::literals;  // unit literals such as 37.5_m, within wx::config only
+inline constexpr Altitude kStationAltitude = 37.5_m;
 
 // The trend Zambretti uses: pressure change over 3 hours, in samples.
 inline constexpr std::chrono::hours kTrendWindow{3};
@@ -56,6 +55,11 @@ inline constexpr std::size_t kTrendSlots = static_cast<std::size_t>(kTrendWindow
 // With the 5 s demo period, 3 hours needs more slots than the history holds;
 // the forecast then simply stays empty.
 inline constexpr bool kTrendAvailable = kTrendSlots < kHistorySlots;
+
+// The 6-hour history window required by the MLP forecaster.
+inline constexpr std::chrono::hours kMlpWindow{6};
+inline constexpr std::size_t kMlpSlots = static_cast<std::size_t>(kMlpWindow / kSamplePeriod);
+inline constexpr bool kMlpAvailable = kMlpSlots < kHistorySlots;
 
 inline constexpr std::chrono::milliseconds kWifiConnectTimeout{15'000};
 inline constexpr std::chrono::milliseconds kHttpTimeout{10'000};  // a TLS handshake alone can take seconds

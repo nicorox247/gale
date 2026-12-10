@@ -2,6 +2,11 @@
 .vscode/
 include/secrets.h
 data/*.jsonl
+data/knyc_raw.csv
+data/knyc_2025.csv
+bench/weights_sweep.hpp
+train/checkpoints/
+build/
 __pycache__/
 .venv/
 .DS_Store

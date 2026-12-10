@@ -1,4 +1,4 @@
-import type { Packet } from "../api";
+import type { MlpForecast, Packet } from "../api";
 
 // Zambretti's 26 categories (A..Z), bucketed into the four status levels so
 // the badge/color always carries a reserved status meaning, never a made-up
@@ -98,6 +98,63 @@ function Legend({ currentLetter }: { currentLetter?: string }) {
   );
 }
 
+function rainStatusFor(prob: number): Status {
+  if (prob < 0.2) return "good";
+  if (prob < 0.5) return "warning";
+  if (prob < 0.75) return "serious";
+  return "critical";
+}
+
+function MlpSection({ packets }: { packets: Packet[] }) {
+  const withMlp = packets.filter(
+    (p): p is Packet & { forecast: MlpForecast } => p.forecast != null && typeof p.forecast.rain_prob === "number"
+  );
+
+  if (withMlp.length === 0) {
+    return (
+      <div className="mlp-section">
+        <div className="mlp-heading">6-hour MLP forecast (on-chip C++)</div>
+        <p className="metric-empty">
+          Waiting (needs 6 h of continuous history and a synced clock — see the board's <code>mlp: waiting</code> log).
+        </p>
+      </div>
+    );
+  }
+
+  const latest = withMlp[withMlp.length - 1];
+  const f = latest.forecast;
+  const rainPct = Math.round(f.rain_prob * 100);
+  const tempF = (f.temp_6h_c * 9) / 5 + 32;
+  const status = rainStatusFor(f.rain_prob);
+
+  return (
+    <div className="mlp-section">
+      <div className="mlp-heading">6-hour MLP forecast (on-chip C++)</div>
+      <div className="mlp-stats">
+        <div className="mlp-stat">
+          <span className="mlp-stat-label">Rain (next 6 h)</span>
+          <span className="mlp-stat-value">
+            <span className={`forecast-dot status-${status}-bg`} aria-hidden="true" /> {rainPct}%
+          </span>
+        </div>
+        <div className="mlp-stat">
+          <span className="mlp-stat-label">Temp (+6 h)</span>
+          <span className="mlp-stat-value">
+            {tempF.toFixed(1)} °F <span className="mlp-stat-sub">({f.temp_6h_c.toFixed(1)} °C)</span>
+          </span>
+        </div>
+        <div className="mlp-stat">
+          <span className="mlp-stat-label">Pressure (+6 h)</span>
+          <span className="mlp-stat-value">{f.p_6h_hpa.toFixed(1)} hPa</span>
+        </div>
+      </div>
+      <div className="forecast-meta">
+        As of {new Date(latest.received_at).toLocaleTimeString()} · 12→32→32→3 MLP (1,571 params, 6 KB in flash)
+      </div>
+    </div>
+  );
+}
+
 export function ForecastCard({ packets }: { packets: Packet[] }) {
   const withForecast = packets.filter(
     (p): p is Packet & { zambretti: string } => typeof p.zambretti === "string"
@@ -106,8 +163,9 @@ export function ForecastCard({ packets }: { packets: Packet[] }) {
   if (withForecast.length === 0) {
     return (
       <div className="forecast-card">
+        <MlpSection packets={packets} />
         <p className="metric-empty">
-          Waiting (needs 3 h of continuous pressure history and a synced clock — see the board's own{" "}
+          Zambretti waiting (needs 3 h of continuous pressure history and a synced clock — see the board's own{" "}
           <code>zambretti: waiting</code> log line).
         </p>
         <Legend />
@@ -130,6 +188,8 @@ export function ForecastCard({ packets }: { packets: Packet[] }) {
 
   return (
     <div className="forecast-card">
+      <MlpSection packets={packets} />
+
       <div className="forecast-head">
         <span className={`forecast-badge status-${latest.status}-bg`} aria-hidden="true">
           {latest.letter}

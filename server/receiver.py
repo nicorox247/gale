@@ -49,8 +49,10 @@ create table if not exists readings (
     gas_kohm double precision,
     error text,
     zambretti text,
+    forecast jsonb,
     raw text not null
 );
+alter table readings add column if not exists forecast jsonb;
 create index if not exists readings_received_at_idx on readings (received_at);
 """
 
@@ -108,8 +110,8 @@ async def ingest(request: Request) -> dict[str, Any]:
     async with _pool.acquire() as conn:
         await conn.execute(
             """insert into readings
-                   (device, fw, seq, t, uptime_ms, ok, temp_c, rh_pct, p_hpa, gas_kohm, error, zambretti, raw)
-               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)""",
+                   (device, fw, seq, t, uptime_ms, ok, temp_c, rh_pct, p_hpa, gas_kohm, error, zambretti, forecast, raw)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14)""",
             packet.get("device"),
             packet.get("fw"),
             packet.get("seq"),
@@ -122,6 +124,7 @@ async def ingest(request: Request) -> dict[str, Any]:
             packet.get("gas_kohm"),
             packet.get("error"),
             packet.get("zambretti"),
+            json.dumps(packet["forecast"]) if packet.get("forecast") is not None else None,
             json.dumps(packet),
         )
     return {"ok": True}

@@ -15,6 +15,7 @@
 #include <optional>
 
 #include <wx/command.hpp>
+#include <wx/features.hpp>
 #include <wx/hal/bme680_sensor.hpp>
 #include <wx/hal/esp_clock.hpp>
 #include <wx/hal/history_store.hpp>
@@ -23,6 +24,7 @@
 #include <wx/hal/settings.hpp>
 #include <wx/hal/watchdog.hpp>
 #include <wx/hal/wifi_link.hpp>
+#include <wx/mlp.hpp>
 #include <wx/reading.hpp>
 #include <wx/ring_buffer.hpp>
 #include <wx/telemetry.hpp>
@@ -175,6 +177,30 @@ std::optional<wx::ZambrettiForecast> zambretti_now(const std::optional<wx::Readi
     }
 }
 
+// The 6-hour MLP forecast for the reading just pushed.
+std::optional<wx::Forecast> mlp_now(std::int64_t unix_s) {
+    if constexpr (!wx::config::kMlpAvailable) {
+        return std::nullopt;
+    } else {
+        const auto input = wx::make_forecast_input(g_history, wx::config::kStationAltitude, wx::config::kTrendSlots,
+                                                   wx::config::kMlpSlots, unix_s);
+        if (!input) {
+            const auto have = std::chrono::duration_cast<std::chrono::minutes>(
+                wx::config::kSamplePeriod * static_cast<long>(g_history.size() - 1));
+            const auto need = std::chrono::duration_cast<std::chrono::minutes>(wx::config::kMlpWindow);
+            Serial.printf("# mlp: waiting (history %ld of %ld min)\n", static_cast<long>(have.count()),
+                          static_cast<long>(need.count()));
+            return std::nullopt;
+        }
+        static constexpr wx::Mlp32 kMlp = wx::make_mlp32();
+        const wx::Forecast f = kMlp.predict(*input);
+        Serial.printf("# mlp: rain %.1f%%, 6h temp %.2f degC, 6h pres %.2f hPa\n",
+                      static_cast<double>(f.rain_prob * 100.0f), static_cast<double>(f.temp_6h.value),
+                      static_cast<double>(f.pressure_6h.value));
+        return f;
+    }
+}
+
 void sample_once() {
     const auto result = g_sensor.read();
     const std::optional<wx::Reading> reading = result ? std::optional<wx::Reading>{*result} : std::nullopt;
@@ -196,9 +222,10 @@ void sample_once() {
         .uptime_ms = std::chrono::duration_cast<std::chrono::milliseconds>(EspClock::now().time_since_epoch()).count(),
         .result = result,
         .zambretti = zambretti_now(reading, unix_s),
+        .forecast = mlp_now(unix_s),
     };
 
-    std::array<char, 384> buffer{};
+    std::array<char, 512> buffer{};
     const auto json = wx::to_json(packet, wx::config::kDeviceId, buffer);
     if (!json) {
         Serial.println("# telemetry: packet did not fit the buffer");

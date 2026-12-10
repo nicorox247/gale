@@ -3,6 +3,12 @@
 // later, no code changes either way.
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000";
 
+export interface MlpForecast {
+  rain_prob: number;
+  temp_6h_c: number;
+  p_6h_hpa: number;
+}
+
 export interface Packet {
   device?: string;
   fw?: string;
@@ -18,6 +24,9 @@ export interface Packet {
   // "<letter>: <text>", e.g. "O: Showery, becoming less settled". Null until
   // the board has 3 h of history and a synced clock (see zambretti.hpp).
   zambretti?: string | null;
+  // 6-hour MLP-32 forecast from lib/core/src/wx/mlp.hpp. Null until 6 h of
+  // history and a synced clock. Schema source of truth: docs/telemetry-schema.json.
+  forecast?: MlpForecast | null;
   received_at: string;
 }
 

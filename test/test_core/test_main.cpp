@@ -6,11 +6,21 @@
 #include <doctest.h>
 
 #include <array>
+#include <cmath>
 #include <concepts>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include <wx/command.hpp>
+#include <wx/dense.hpp>
+#include <wx/features.hpp>
 #include <wx/fixed_text.hpp>
+#include <wx/forecaster.hpp>
+#include <wx/mlp.hpp>
+#include <wx/persistence.hpp>
 #include <wx/reading.hpp>
 #include <wx/ring_buffer.hpp>
 #include <wx/telemetry.hpp>
@@ -170,7 +180,7 @@ TEST_CASE("telemetry formats a good reading") {
     const auto json = to_json(p, "node", buf);
     REQUIRE(json.has_value());
     CHECK(*json == R"({"device":"node","fw":"abc1234","seq":7,"t":1765000000,"uptime_ms":420000,"ok":true,)"
-                   R"("temp_c":21.50,"rh_pct":45.25,"p_hpa":1013.2500,"gas_kohm":120.50,"zambretti":null})");
+                   R"("temp_c":21.50,"rh_pct":45.25,"p_hpa":1013.2500,"gas_kohm":120.50,"zambretti":null,"forecast":null})");
 }
 
 TEST_CASE("telemetry formats a failed read") {
@@ -178,7 +188,7 @@ TEST_CASE("telemetry formats a failed read") {
     std::array<char, 384> buf{};
     const auto json = to_json(p, "node", buf);
     REQUIRE(json.has_value());
-    CHECK(*json == R"({"device":"node","fw":"dev","seq":8,"t":0,"uptime_ms":1,"ok":false,"error":"read_failed","zambretti":null})");
+    CHECK(*json == R"({"device":"node","fw":"dev","seq":8,"t":0,"uptime_ms":1,"ok":false,"error":"read_failed","zambretti":null,"forecast":null})");
 }
 
 TEST_CASE("sea-level pressure from station pressure") {
@@ -186,21 +196,88 @@ TEST_CASE("sea-level pressure from station pressure") {
     CHECK(to_sea_level(1000.0_hPa, 100.0_m).value == doctest::Approx(1011.938).epsilon(1e-5));
 }
 
-TEST_CASE("telemetry includes a Zambretti forecast when there is one") {
+TEST_CASE("telemetry includes Zambretti and MLP forecasts when present") {
     const Packet p{.firmware = "abc1234", .seq = 9, .unix_s = 1'796'415'480, .uptime_ms = 1,
                    .result = Reading{.temperature = 21.5_degC, .humidity = RelHumidity{45.25f},
                                      .pressure = 1013.25_hPa, .gas = GasResistance{120.5f}},
-                   .zambretti = zambretti(1013.0_hPa, PressureTrend::Steady, December)};
-    std::array<char, 384> buf{};
+                   .zambretti = zambretti(1013.0_hPa, PressureTrend::Steady, December),
+                   .forecast = Forecast{.rain_prob = 0.25f, .temp_6h = 18.5_degC, .pressure_6h = 1011.25_hPa}};
+    std::array<char, 512> buf{};
     const auto json = to_json(p, "node", buf);
     REQUIRE(json.has_value());
-    CHECK(json->ends_with(R"("gas_kohm":120.50,"zambretti":"E: Fine, possible showers"})"));
+    CHECK(json->ends_with(R"("gas_kohm":120.50,"zambretti":"E: Fine, possible showers",)"
+                          R"("forecast":{"rain_prob":0.250,"temp_6h_c":18.50,"p_6h_hpa":1011.25}})"));
 }
 
 TEST_CASE("telemetry refuses to truncate") {
     const Packet p{.seq = 1, .unix_s = 0, .uptime_ms = 0, .result = std::unexpected(SensorError::NotFound)};
     std::array<char, 16> tiny{};
     CHECK_FALSE(to_json(p, "node", tiny).has_value());
+}
+
+// ---------------------------------------------------------------- 4: MLP & golden tests
+static_assert(Forecaster<Mlp32>);
+static_assert(Forecaster<LinearForecaster<>>);
+static_assert(Forecaster<PersistenceForecaster>);
+static_assert(Forecaster<ZambrettiForecaster>);
+
+constexpr bool dense_and_relu_at_compile_time() {
+    static constexpr std::array<float, 6> kW{1.0f, 2.0f, 3.0f, -1.0f, 0.5f, 1.0f};
+    static constexpr std::array<float, 2> kB{0.5f, -1.0f};
+    constexpr Dense<3, 2> layer{kW, kB};
+    constexpr auto y = relu(layer.forward({1.0f, -2.0f, 3.0f}));
+    return y[0] == 6.5f && y[1] == 0.0f;
+}
+static_assert(dense_and_relu_at_compile_time());
+
+TEST_CASE("golden test: raw readings -> features -> MLP and Linear match PyTorch to < 1e-5") {
+    std::ifstream in_file("data/golden.csv");
+    REQUIRE(in_file.is_open());
+
+    std::string line;
+    std::getline(in_file, line);  // header
+
+    const auto mlp = make_mlp32();
+    const auto lin = make_linear();
+    std::size_t rows = 0;
+
+    while (std::getline(in_file, line)) {
+        if (line.empty()) continue;
+        std::vector<std::string> cols;
+        std::stringstream ss(line);
+        std::string item;
+        while (std::getline(ss, item, ',')) cols.push_back(item);
+        REQUIRE(cols.size() >= 29);
+
+        const ForecastInput input{
+            .pressure_now = Pressure{std::stof(cols[1])},
+            .pressure_3h = Pressure{std::stof(cols[2])},
+            .pressure_6h = Pressure{std::stof(cols[3])},
+            .temp_now = Temperature{std::stof(cols[4])},
+            .temp_3h = Temperature{std::stof(cols[5])},
+            .humidity_now = RelHumidity{std::stof(cols[6])},
+            .humidity_3h = RelHumidity{std::stof(cols[7])},
+            .unix_s = std::stoll(cols[0]),
+        };
+
+        const auto feats = extract_features(input);
+        for (std::size_t j = 0; j < kNumFeatures; ++j) {
+            CHECK(std::fabs(feats[j] - std::stof(cols[8 + j])) < 1e-5f);
+        }
+
+        const Forecast mlp_out = mlp.predict(input);
+        CHECK(std::fabs(mlp_out.rain_prob - std::stof(cols[20])) < 1e-5f);
+        CHECK(std::fabs(mlp_out.temp_6h.value - std::stof(cols[21])) < 1e-5f);
+        CHECK(std::fabs(mlp_out.pressure_6h.value - std::stof(cols[22])) < 1e-5f);
+
+        const Forecast lin_out = lin.predict(input);
+        CHECK(std::fabs(lin_out.rain_prob - std::stof(cols[23])) < 1e-5f);
+        CHECK(std::fabs(lin_out.temp_6h.value - std::stof(cols[24])) < 1e-5f);
+        CHECK(std::fabs(lin_out.pressure_6h.value - std::stof(cols[25])) < 1e-5f);
+
+        ++rows;
+    }
+    CHECK(rows == 100);
 }
 
 // ---------------------------------------------------------------- entry point

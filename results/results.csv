@@ -1,0 +1,25 @@
+commit,platform,chart,step,kind,hidden,opt_level,median_ns,p99_ns,notes
+62b9d44,host,ladder,step1_vec_double,baseline,32,-O2,2400.0,4200.0,
+62b9d44,host,ladder,step2_vec_float,platform,32,-O2,2200.0,4400.0,
+62b9d44,host,ladder,step3_contiguous_float,language,32,-O2,300.0,300.0,
+62b9d44,host,ladder,step4_dense_constexpr,language,32,-O2,300.0,400.0,
+62b9d44,host,ladder,step5_raw_c_loops,language,32,-O2,200.0,300.0,zero-overhead check
+62b9d44,host,ladder,step7_int8_dense,platform,32,-O2,400.0,600.0,int8 weights
+62b9d44,host,ladder,step1_vec_double,baseline,128,-O2,51000.0,259800.0,
+62b9d44,host,ladder,step2_vec_float,platform,128,-O2,30400.0,95100.0,
+62b9d44,host,ladder,step3_contiguous_float,language,128,-O2,4000.0,12300.0,
+62b9d44,host,ladder,step4_dense_constexpr,language,128,-O2,4400.0,20400.0,
+62b9d44,host,ladder,step5_raw_c_loops,language,128,-O2,3900.0,7900.0,zero-overhead check
+62b9d44,host,ladder,step7_int8_dense,platform,128,-O2,5400.0,22600.0,int8 weights
+62b9d44,host,ladder,step1_vec_double,baseline,512,-O2,530200.0,1807600.0,
+62b9d44,host,ladder,step2_vec_float,platform,512,-O2,358100.0,1198700.0,
+62b9d44,host,ladder,step3_contiguous_float,language,512,-O2,91100.0,455200.0,
+62b9d44,host,ladder,step4_dense_constexpr,language,512,-O2,93500.0,370400.0,
+62b9d44,host,ladder,step5_raw_c_loops,language,512,-O2,90500.0,377300.0,zero-overhead check
+62b9d44,host,ladder,step7_int8_dense,platform,512,-O2,101200.0,329500.0,int8 weights
+62b9d44,host,interface,virtual_base,language,32,-O2,300.0,400.0,
+62b9d44,host,interface,crtp,language,32,-O2,300.0,400.0,
+62b9d44,host,interface,concept,language,32,-O2,300.0,400.0,
+62b9d44,host,chart_d,pytorch_single,framework,32,python,20300.0,55500.0,CPU no_grad; import_torch=1237ms
+62b9d44,host,chart_d,pytorch_batched_2025,framework,32,python,25.8,90.6,per-input over 8409 rows
+62b9d44,host,chart_d,numpy_single,library,32,python,7400.0,34500.0,1-by-1 float32 matmul
