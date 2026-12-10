@@ -48,6 +48,13 @@
       conversation but not built. Needs a decision on committing the URL to
       the repo, since the firmware currently treats it as secret
       (`is_secret()` in `command.hpp`).
+- [x] Zambretti's pressure-trend ring buffer persisted to NVS flash
+      (`lib/hal/src/wx/hal/history_store.hpp`/`.cpp`), saved every 10 pushes
+      (~10 min) to limit flash wear. Restored on boot only if a snapshot of
+      the exact same size exists and is no older than ~12 min — bridges a
+      reboot/OTA update without resetting the 3h trend window, but a board
+      offline for longer (e.g. a day) correctly discards the stale snapshot
+      and starts fresh.
 
 ## Modeling (the actual point of the project)
 
@@ -63,3 +70,21 @@
 
 - [ ] Dashboard: once there's a second forecast field, add a panel
       comparing Zambretti vs. the NN side by side.
+
+## Dashboard polish (done)
+
+- [x] Zambretti forecast widget (`ForecastCard.tsx`): current forecast,
+      recent-change history, and an expandable A-Z legend — replaced an
+      earlier tab-based layout.
+- [x] Digital clock (Eastern Time) in the header, with an icon (sunrise /
+      sun / sunset / moon) based on a real sunrise/sunset calculation for
+      Manhattan's coordinates (`src/sunTimes.ts`) — not just fixed clock-hour
+      bands, so it tracks the actual seasonal shift and DST correctly.
+- [x] Fahrenheit/Celsius toggle on the Temperature chart (defaults to °F).
+- [x] Responsive layout: Flexbox instead of CSS Grid (so the Zambretti
+      widget and the metric tiles can be sized independently), with
+      breakpoint-tiered `max-width` caps so tiles don't balloon when alone
+      on the last row, and a single-column stack under 640px.
+- [x] Sticky header (title + clock stay visible while scrolling).
+- [x] `og:image`/`twitter:image` meta tags in `dashboard/index.html` for
+      link-preview cards (`dashboard/public/gale_ss.png`).
