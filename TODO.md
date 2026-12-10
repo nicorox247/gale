@@ -58,18 +58,40 @@
 
 ## Modeling (the actual point of the project)
 
-- [ ] Zambretti forecaster: done (`lib/core/src/wx/zambretti.hpp`, Tier 0
+- [x] Zambretti forecaster: done (`lib/core/src/wx/zambretti.hpp`, Tier 0
       baseline), feeding into telemetry as `"zambretti"`.
-- [ ] Neural network forecaster: not started. Needs training data, a model,
-      on-chip inference (e.g. TFLite Micro or similar), and a second
-      telemetry field to compare against Zambretti.
-- [ ] Comparison/evaluation between the two forecasters: not started —
-      depends on the NN existing first.
+- [ ] Neural network forecaster: trained, not yet wired into the firmware.
+      Not an independent competitor to Zambretti — an extension of it:
+      Zambretti's own forecast rank ('A'=0..'Z'=25) is one of its 12 input
+      features, and the net is trained to turn that (plus pressure/humidity
+      trends and time of year/day) into an actual probability of rain,
+      rather than just a letter with no notion of confidence. Checked that
+      it isn't just learning to repeat Zambretti's call (see
+      `evaluate()`'s "spread of predicted probability within a fixed
+      Zambretti rank" in `ml/train.py`).
+        - Trained offline (`ml/train.py`) on Manhattan's public historical
+          weather record (Open-Meteo), not the board's own logs — the
+          relationship it learns is physical, not specific to this sensor,
+          and the public record covers decades where the board has only run
+          for weeks.
+        - On-chip inference is written and host-tested
+          (`lib/core/src/wx/nn_forecast.hpp`/`nn_weights.hpp`), but nothing
+          calls it yet. Still needed: an `"nn"` telemetry field
+          (`main.cpp`/`telemetry.hpp`), a matching column in
+          `server/receiver.py`, and the on-chip resource benchmarks
+          (latency, flash/RAM) against Zambretti.
+- [ ] Comparison/evaluation between the two forecasters: a frozen copy of
+      the model trained without Zambretti's feature is kept
+      (`ml/models/nn_weights_no_zambretti.hpp`) for a before/after
+      comparison, but live, on-device comparison against Zambretti depends
+      on the telemetry wiring above landing first.
 
 ## Nice to have
 
 - [ ] Dashboard: once there's a second forecast field, add a panel
-      comparing Zambretti vs. the NN side by side.
+      comparing Zambretti vs. the NN side by side, and — once there's
+      enough live data — a running accuracy/calibration check against what
+      actually happened.
 
 ## Dashboard polish (done)
 

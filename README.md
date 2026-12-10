@@ -112,6 +112,7 @@ carry NTP time in `t`; over USB only, `t` stays 0 and the receiver's
 | `pio test -e native` | Host tests for `lib/core` (no board needed) |
 | `pio run -e esp32s3-demo -t upload` | Same firmware, one reading every 5 s, for the live demo |
 | `pio run -v` | Verbose build: shows the exact compiler flags |
+| `python ml/train.py` | Trains the neural-network forecaster (see `ml/train.py`'s docstring) |
 
 ## Layout
 
@@ -122,6 +123,7 @@ carry NTP time in `t`; over USB only, `t` stays 0 and the receiver's
 | `src/main.cpp` | Setup and the sampling loop. |
 | `include/` | `config.hpp`: pins, timings, update URLs. No secrets: those are stored on the board. |
 | `tools/` | Remote pipeline: Google Sheet receiver and setup guide. |
+| `ml/` | Offline training for the neural-network forecaster: pulls Manhattan's historical weather, trains the model `lib/core/src/wx/nn_forecast.hpp` runs on-chip, and writes the result to `nn_weights.hpp`. |
 | `.github/workflows/` | CI: host tests, firmware build, publish for over-the-air updates. |
 | `test/` | Host tests: compile-time checks and doctest cases. |
 | `server/` | Mac side: serial logger and Wi-Fi receiver. |
