@@ -24,12 +24,16 @@ namespace {
 constexpr char kAccept[] = "application/vnd.github.raw+json";  // file bytes, not JSON metadata
 constexpr char kApiVersion[] = "2022-11-28";
 
-// "Bearer <token>", built once per update attempt. esp_https_ota's header
+// "token <token>", built once per update attempt. esp_https_ota's header
 // callback takes no context argument, so the image download reads it here.
+// GitHub's REST API docs call this the scheme for personal access tokens
+// ("Bearer" is documented for GitHub App/OAuth tokens); use it here too,
+// even though in practice a fresh fine-grained PAT also worked with
+// "Bearer" once it had a minute to propagate on GitHub's side.
 std::array<char, 8 + 256> g_authorization{};
 
 [[nodiscard]] bool set_authorization(std::string_view token) noexcept {
-    const int n = std::snprintf(g_authorization.data(), g_authorization.size(), "Bearer %.*s",
+    const int n = std::snprintf(g_authorization.data(), g_authorization.size(), "token %.*s",
                                 static_cast<int>(token.size()), token.data());
     return n > 0 && static_cast<std::size_t>(n) < g_authorization.size();
 }
