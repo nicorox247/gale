@@ -38,6 +38,9 @@ std::array<char, 8 + 256> g_authorization{};
     return n > 0 && static_cast<std::size_t>(n) < g_authorization.size();
 }
 
+// Verified live on wx-node-01 2026-12-10: push -> CI build/publish -> this
+// device's own update check picks it up and installs it unattended.
+
 esp_err_t add_github_headers(esp_http_client_handle_t client) {
     (void)esp_http_client_set_header(client, "Authorization", g_authorization.data());
     (void)esp_http_client_set_header(client, "Accept", kAccept);
