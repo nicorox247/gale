@@ -554,3 +554,50 @@
 .legend-row-current {
   font-weight: 600;
 }
+
+/* ------------------------------------------------------------ MLP forecast */
+.mlp-section {
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mlp-heading {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.mlp-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.mlp-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mlp-stat-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.mlp-stat-value {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.mlp-stat-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}

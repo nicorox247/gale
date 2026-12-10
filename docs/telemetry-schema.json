@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Gale Telemetry Packet",
+  "description": "Single source of truth for the JSON packet emitted by lib/core/src/wx/telemetry.hpp, stored by server/receiver.py, and rendered by dashboard/src/api.ts.",
+  "type": "object",
+  "required": ["device", "fw", "seq", "t", "uptime_ms", "ok", "zambretti", "forecast"],
+  "properties": {
+    "device": { "type": "string" },
+    "fw": { "type": "string" },
+    "seq": { "type": "integer", "minimum": 0 },
+    "t": { "type": "integer", "description": "UTC Unix timestamp in seconds (0 until NTP syncs)" },
+    "uptime_ms": { "type": "integer", "minimum": 0 },
+    "ok": { "type": "boolean" },
+    "temp_c": { "type": "number", "description": "Present when ok=true; degrees Celsius" },
+    "rh_pct": { "type": "number", "description": "Present when ok=true; relative humidity %" },
+    "p_hpa": { "type": "number", "description": "Present when ok=true; station pressure in hPa" },
+    "gas_kohm": { "type": "number", "description": "Present when ok=true; BME680 gas resistance in kOhm" },
+    "error": { "type": "string", "description": "Present when ok=false" },
+    "zambretti": {
+      "type": ["string", "null"],
+      "description": "1915 Zambretti forecast '<letter>: <text>', or null until 3 h history + NTP"
+    },
+    "forecast": {
+      "type": ["object", "null"],
+      "description": "6-hour MLP-32 forecast, or null until 6 h history + NTP",
+      "required": ["rain_prob", "temp_6h_c", "p_6h_hpa"],
+      "properties": {
+        "rain_prob": { "type": "number", "minimum": 0, "maximum": 1 },
+        "temp_6h_c": { "type": "number" },
+        "p_6h_hpa": { "type": "number" }
+      }
+    }
+  }
+}
