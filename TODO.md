@@ -56,7 +56,7 @@
       offline for longer (e.g. a day) correctly discards the stale snapshot
       and starts fresh.
 
-## Modeling (the actual point of the project)
+## Modeling (the actual point of the project) .
 
 - [x] Zambretti forecaster: done (`lib/core/src/wx/zambretti.hpp`, Tier 0
       baseline), feeding into telemetry as `"zambretti"`.
