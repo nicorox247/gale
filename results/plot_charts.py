@@ -127,22 +127,34 @@ def plot_ladder(platform: str) -> None:
         ("step3_contiguous_float", "3: contiguous\n[language]"),
         ("step4_dense_constexpr", "4: Dense<In,Out>\n[language]"),
         ("step5_raw_c_loops", "5: raw C loops\n[zero-overhead]"),
+        ("step6_iram_sram", "6: IRAM + SRAM\n[platform]"),
         ("step7_int8_dense", "7: int8 Dense<>\n[platform+generic]"),
     ]
     sizes = sorted({int(r["hidden"]) for r in rows})
     data = {(r["step"], int(r["hidden"])): float(r["median_ns"]) for r in rows}
+    steps = [(k, lbl) for k, lbl in steps if any((k, h) in data for h in sizes)]
 
-    fig, ax = plt.subplots(figsize=(10, 4.8), dpi=160)
+    fig, ax = plt.subplots(figsize=(10.5, 4.8), dpi=160)
     x = np.arange(len(steps))
-    w = 0.25
+    w = 0.55 if len(sizes) == 1 else 0.25
     palette = {32: "#2563eb", 128: "#0d9488", 512: "#ea580c"}
     for idx, h in enumerate(sizes):
         vals = [data.get((k, h), np.nan) for k, _ in steps]
-        ax.bar(x + (idx - 1) * w, vals, w, label=f"H={h}", color=palette.get(h, "#475569"))
+        offset = (idx - (len(sizes) - 1) / 2.0) * w
+        bars = ax.bar(x + offset, vals, w, label=f"H={h}", color=palette.get(h, "#475569"))
+        if len(sizes) == 1:
+            base = vals[0]
+            for bar, v in zip(bars, vals):
+                if np.isnan(v):
+                    continue
+                label = f"{v / 1000.0:.1f} us\n({base / v:.1f}x)" if v >= 1000.0 else f"{v:.0f} ns"
+                ax.text(bar.get_x() + bar.get_width() / 2, v * 1.15, label, ha="center", va="bottom", fontsize=8)
 
     ax.set_yscale("log")
+    if len(sizes) == 1:
+        ax.set_ylim(top=max(v for v in [data.get((k, sizes[0]), 0.0) for k, _ in steps]) * 3.5)
     ax.set_ylabel("Median latency (ns, log scale)")
-    ax.set_title(f"Chart B ({platform}): Optimization Ladder x Model Size (commit {commit})")
+    ax.set_title(f"Chart B ({platform}): Optimization Ladder (commit {commit})")
     ax.set_xticks(x)
     ax.set_xticklabels([lbl for _, lbl in steps], fontsize=8)
     ax.legend(frameon=False)

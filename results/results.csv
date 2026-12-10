@@ -23,3 +23,13 @@ commit,platform,chart,step,kind,hidden,opt_level,median_ns,p99_ns,notes
 62b9d44,host,chart_d,pytorch_single,framework,32,python,20300.0,55500.0,CPU no_grad; import_torch=1237ms
 62b9d44,host,chart_d,pytorch_batched_2025,framework,32,python,25.8,90.6,per-input over 8409 rows
 62b9d44,host,chart_d,numpy_single,library,32,python,7400.0,34500.0,1-by-1 float32 matmul
+15fe7fe,esp32s3,ladder,step1_vec_double,baseline,32,pio_default,2477895.8,2484733.3,cycles_med=594695;cycles_p99=596336;heap=310040->309204;
+15fe7fe,esp32s3,ladder,step2_vec_float,platform,32,pio_default,1202950.0,1208270.8,cycles_med=288708;cycles_p99=289985;heap=309776->308940;
+15fe7fe,esp32s3,ladder,step3_contiguous_float,language,32,pio_default,84395.8,89075.0,cycles_med=20255;cycles_p99=21378;heap=309776->309776;
+15fe7fe,esp32s3,ladder,step4_dense_constexpr,language,32,pio_default,49820.8,54362.5,cycles_med=11957;cycles_p99=13047;heap=309776->309776;
+15fe7fe,esp32s3,ladder,step5_raw_c_loops,language,32,pio_default,45937.5,50612.5,cycles_med=11025;cycles_p99=12147;heap=309776->309776;zero-overhead check
+15fe7fe,esp32s3,ladder,step6_iram_sram,platform,32,pio_default,49837.5,54379.2,cycles_med=11961;cycles_p99=13051;heap=309776->309776;IRAM_ATTR + SRAM weights
+15fe7fe,esp32s3,ladder,step7_int8_dense,platform,32,pio_default,63166.7,67708.3,cycles_med=15160;cycles_p99=16250;heap=308172->308172;int8 weights
+15fe7fe,esp32s3,interface,virtual_base,language,32,pio_default,49891.7,54566.7,cycles_med=11974;cycles_p99=13096;heap=316856->316856;
+15fe7fe,esp32s3,interface,crtp,language,32,pio_default,49883.3,54562.5,cycles_med=11972;cycles_p99=13095;heap=316856->316856;
+15fe7fe,esp32s3,interface,concept,language,32,pio_default,49850.0,54391.7,cycles_med=11964;cycles_p99=13054;heap=316856->316856;
