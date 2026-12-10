@@ -2,6 +2,7 @@
 .vscode/
 include/secrets.h
 data/*.jsonl
+ml/data/
 __pycache__/
 .venv/
 .DS_Store
