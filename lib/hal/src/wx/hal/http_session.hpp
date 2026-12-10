@@ -7,7 +7,9 @@
 // bundle built into ESP-IDF.
 #pragma once
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -61,6 +63,47 @@ public:
             total += n;
         }
         return total;
+    }
+
+    // GETs a line-oriented text body, invoking `on_line(std::string_view)` once
+    // per line (without trailing '\n'). Uses small fixed buffers so multi-KB
+    // responses never risk overflowing the ESP32 task stack. Returns the HTTP
+    // status code, or -1 on a transport error.
+    template <class Callback>
+    [[nodiscard]] int get_lines(Callback&& on_line) noexcept {
+        if (!client_) return -1;
+        esp_http_client_handle_t c = client_.get();
+        if (esp_http_client_open(c, 0) != ESP_OK) return -1;
+        if (esp_http_client_fetch_headers(c) < 0) return -1;
+        const int status = esp_http_client_get_status_code(c);
+        if (status != 200) return status;
+
+        std::array<char, 512> chunk{};
+        std::array<char, 128> line{};
+        std::size_t line_len = 0;
+        bool overflow = false;
+
+        while (true) {
+            const int n = esp_http_client_read(c, chunk.data(), static_cast<int>(chunk.size()));
+            if (n < 0) return -1;
+            if (n == 0) break;
+            for (int i = 0; i < n; ++i) {
+                const char ch = chunk[static_cast<std::size_t>(i)];
+                if (ch == '\n') {
+                    on_line(overflow ? std::string_view{} : std::string_view{line.data(), line_len});
+                    line_len = 0;
+                    overflow = false;
+                } else if (line_len < line.size()) {
+                    line[line_len++] = ch;
+                } else {
+                    overflow = true;
+                }
+            }
+        }
+        if (line_len > 0 || overflow) {
+            on_line(overflow ? std::string_view{} : std::string_view{line.data(), line_len});
+        }
+        return status;
     }
 
     [[nodiscard]] static bool delivered(int status) noexcept {

@@ -12,6 +12,7 @@ board POSTs to http://<your-mac-ip>:8000/ingest (stored on the board with
 
 from __future__ import annotations
 
+from bisect import bisect_left
 import json
 import os
 from datetime import datetime, timezone
@@ -22,6 +23,7 @@ import asyncpg
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")  # DATABASE_URL; an existing env var wins
 
@@ -32,6 +34,11 @@ OFFLINE_AFTER_SECONDS = 120
 
 # How many recent rows /health scans for seq gaps.
 HEALTH_WINDOW = 200
+
+# Max distance (seconds) between a requested 1-minute backfill slot and the
+# nearest stored reading. Absorbs brief Wi-Fi drops and OTA reboots without
+# fabricating data across real outages.
+BACKFILL_TOLERANCE_SECONDS = 300
 
 CREATE_TABLE_SQL = """
 create table if not exists readings (
@@ -151,6 +158,103 @@ async def history(limit: int = 200) -> dict[str, Any]:
         )
     packets = [_row_to_packet(row) for row in reversed(rows)]
     return {"count": len(packets), "packets": packets}
+
+
+def _build_backfill_lines(
+    samples: list[tuple[int, float, float, float]],
+    now_s: int,
+    slots: int,
+    step_s: int = 60,
+    tolerance_s: int = BACKFILL_TOLERANCE_SECONDS,
+) -> list[str]:
+    """Resample (unix_s, temp_c, rh_pct, p_hpa) rows onto the board's fixed grid.
+
+    Returns `slots` lines, oldest first, covering `[now_s - slots*step_s .. now_s - step_s]`.
+    Each line is either `temp_c,rh_pct,p_hpa` or `-` when no reading falls within
+    `tolerance_s` of that grid point.
+    """
+    if not samples:
+        return ["-"] * slots
+
+    ordered = sorted(samples, key=lambda s: s[0])
+    timestamps = [s[0] for s in ordered]
+    lines: list[str] = []
+
+    for i in range(slots):
+        target = now_s - (slots - i) * step_s
+        idx = bisect_left(timestamps, target)
+        best: tuple[int, float, float, float] | None = None
+        best_dist = tolerance_s + 1
+        for cand_idx in (idx - 1, idx):
+            if 0 <= cand_idx < len(ordered):
+                dist = abs(timestamps[cand_idx] - target)
+                if dist < best_dist:
+                    best_dist = dist
+                    best = ordered[cand_idx]
+        if best is not None and best_dist <= tolerance_s:
+            _, temp_c, rh_pct, p_hpa = best
+            lines.append(f"{temp_c:.2f},{rh_pct:.2f},{p_hpa:.4f}")
+        else:
+            lines.append("-")
+    return lines
+
+
+@app.get("/backfill", response_class=PlainTextResponse)
+async def backfill(
+    device: str | None = None,
+    minutes: int = 360,
+    now: int | None = None,
+    step: int = 60,
+) -> PlainTextResponse:
+    """Compact plain-text history for hydrating the board's ring buffer on boot.
+
+    One line per slot, oldest first (`temp_c,rh_pct,p_hpa` or `-` for a gap),
+    so the ESP32 can stream-parse it with zero heap allocation and no JSON parser.
+    """
+    slots = max(1, min(minutes, 720))
+    step_s = max(1, min(step, 3600))
+    now_s = now if (now is not None and now > 1_700_000_000) else int(datetime.now(timezone.utc).timestamp())
+    tolerance_s = max(step_s, BACKFILL_TOLERANCE_SECONDS)
+
+    # Extra 60 s slack on the SQL window for clock skew between board and server.
+    window_start = datetime.fromtimestamp(now_s - slots * step_s - tolerance_s - 60, tz=timezone.utc)
+    window_end = datetime.fromtimestamp(now_s + tolerance_s + 60, tz=timezone.utc)
+
+    assert _pool is not None
+    async with _pool.acquire() as conn:
+        if device:
+            rows = await conn.fetch(
+                """select t, received_at, temp_c, rh_pct, p_hpa
+                   from readings
+                   where device = $1
+                     and ok is true
+                     and temp_c is not null and rh_pct is not null and p_hpa is not null
+                     and received_at >= $2 and received_at <= $3
+                   order by received_at asc""",
+                device,
+                window_start,
+                window_end,
+            )
+        else:
+            rows = await conn.fetch(
+                """select t, received_at, temp_c, rh_pct, p_hpa
+                   from readings
+                   where ok is true
+                     and temp_c is not null and rh_pct is not null and p_hpa is not null
+                     and received_at >= $1 and received_at <= $2
+                   order by received_at asc""",
+                window_start,
+                window_end,
+            )
+
+    samples: list[tuple[int, float, float, float]] = []
+    for row in rows:
+        row_t = row["t"]
+        ts = int(row_t) if (row_t is not None and row_t > 1_700_000_000) else int(row["received_at"].timestamp())
+        samples.append((ts, float(row["temp_c"]), float(row["rh_pct"]), float(row["p_hpa"])))
+
+    lines = _build_backfill_lines(samples, now_s=now_s, slots=slots, step_s=step_s, tolerance_s=tolerance_s)
+    return PlainTextResponse("\n".join(lines) + "\n")
 
 
 @app.get("/health")

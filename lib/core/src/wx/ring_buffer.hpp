@@ -29,6 +29,12 @@ public:
         return slots_[(head_ + N - 1 - steps_back) % N];
     }
 
+    constexpr void clear() noexcept {
+        slots_ = {};
+        head_ = 0;
+        count_ = 0;
+    }
+
     [[nodiscard]] constexpr std::size_t size() const noexcept { return count_; }
     [[nodiscard]] static constexpr std::size_t capacity() noexcept { return N; }
 

@@ -14,6 +14,7 @@
 #include <ctime>
 #include <optional>
 
+#include <wx/backfill.hpp>
 #include <wx/command.hpp>
 #include <wx/features.hpp>
 #include <wx/hal/bme680_sensor.hpp>
@@ -55,6 +56,13 @@ constexpr std::int64_t kHistoryMaxAgeS =
     std::chrono::duration_cast<std::chrono::seconds>(wx::config::kSamplePeriod * (kHistorySaveEveryNPushes + 2))
         .count();
 int g_pushes_since_history_save = 0;
+
+// Backfill state: hydrate g_history from the receiver's /backfill endpoint on
+// boot (or lazily if Wi-Fi/NTP/receiver wasn't ready yet) so Zambretti and MLP
+// can forecast immediately without waiting 3-6 h.
+constexpr std::chrono::minutes kBackfillRetryPeriod{2};
+bool g_history_hydrated = false;
+EspClock::time_point g_next_backfill_attempt{};
 
 EspClock::time_point g_next_tick{};
 EspClock::time_point g_next_update_check{};
@@ -145,6 +153,66 @@ void upload(std::string_view json) {
         Serial.printf("# upload: POST returned %d\n", status);
 }  // ~HttpSession closes the connection here, on every path above
 
+// Hydrates `g_history` with the last kMlpSlots (360) 1-minute readings from
+// the receiver's GET /backfill endpoint. Returns true when backfill is done
+// (either hydrated or cleanly skipped because the upload URL is not a receiver
+// or the receiver had no recent data), false on transient transport/HTTP errors
+// so loop() can retry later.
+bool try_backfill_history(std::int64_t now_unix_s) {
+    if constexpr (!wx::config::kMlpAvailable) {
+        return true;
+    } else {
+        if (g_settings.upload_url.empty()) return true;
+        std::array<char, 384> url_buf{};
+        const auto url = wx::make_backfill_url(g_settings.upload_url.view(), wx::config::kDeviceId,
+                                               wx::config::kMlpSlots, now_unix_s, wx::config::kSamplePeriod.count(),
+                                               url_buf);
+        if (!url) {
+            Serial.println("# history: backfill skipped (upload url is not a receiver)");
+            return true;
+        }
+        if (!g_wifi.connected()) return false;
+
+        // Static staging buffer keeps the 7.2 KB ring buffer off the 8 KB loopTask stack.
+        static wx::StaticRingBuffer<wx::Reading, wx::config::kHistorySlots> staging;
+        staging.clear();
+        std::size_t lines = 0;
+        std::size_t valid = 0;
+
+        wx::hal::HttpSession session{url_buf.data(), wx::config::kHttpTimeout};
+        if (!session.is_open()) {
+            Serial.println("# history: backfill could not open session");
+            return false;
+        }
+        const int status = session.get_lines([&](std::string_view line) {
+            if (lines >= wx::config::kMlpSlots) return;
+            const auto r = wx::parse_backfill_line(line);
+            staging.push(r);
+            ++lines;
+            if (r) ++valid;
+        });
+
+        if (status != 200) {
+            Serial.printf("# history: backfill HTTP %d (will retry)\n", status);
+            return false;
+        }
+        if (lines != wx::config::kMlpSlots) {
+            Serial.printf("# history: backfill short response (%u of %u lines; will retry)\n",
+                          static_cast<unsigned>(lines), static_cast<unsigned>(wx::config::kMlpSlots));
+            return false;
+        }
+        if (valid == 0) {
+            Serial.println("# history: backfill had no recent readings; waiting for live history");
+            return true;
+        }
+
+        g_history = staging;
+        Serial.printf("# history: backfilled %u valid of %u slots from receiver\n", static_cast<unsigned>(valid),
+                      static_cast<unsigned>(lines));
+        return true;
+    }
+}
+
 // The Zambretti forecast for the reading just pushed, and one '#' line
 // saying what it is or what it is still waiting for.
 std::optional<wx::ZambrettiForecast> zambretti_now(const std::optional<wx::Reading>& reading, std::int64_t unix_s) {
@@ -204,8 +272,18 @@ std::optional<wx::Forecast> mlp_now(std::int64_t unix_s) {
 void sample_once() {
     const auto result = g_sensor.read();
     const std::optional<wx::Reading> reading = result ? std::optional<wx::Reading>{*result} : std::nullopt;
-    g_history.push(reading);
     const std::int64_t unix_s = wall_clock_synced() ? static_cast<std::int64_t>(std::time(nullptr)) : 0;
+
+    // Lazy backfill retry: if boot-time backfill couldn't run yet (e.g. Wi-Fi,
+    // NTP, or receiver was still coming up), hydrate right before pushing the
+    // current reading so slot 0 stays aligned with `unix_s`.
+    if (!g_history_hydrated && g_history.size() < wx::config::kMlpSlots && unix_s > 0 && g_wifi.connected() &&
+        EspClock::now() >= g_next_backfill_attempt) {
+        g_next_backfill_attempt = EspClock::now() + kBackfillRetryPeriod;
+        if (try_backfill_history(unix_s)) g_history_hydrated = true;
+    }
+
+    g_history.push(reading);
 
     // unix_s > 0 means the clock is synced: a snapshot timestamped 0 could
     // never pass the staleness check on restore, so saving one would be
@@ -403,11 +481,16 @@ void setup() {
         if (wx::hal::load_history(&g_history, sizeof(g_history), now_unix, kHistoryMaxAgeS)) {
             Serial.printf("# history: restored %u of %u slots\n", static_cast<unsigned>(g_history.size()),
                           static_cast<unsigned>(g_history.capacity()));
+            if (g_history.size() >= wx::config::kMlpSlots) g_history_hydrated = true;
         } else {
             Serial.println("# history: no usable snapshot; starting fresh");
         }
+        if (!g_history_hydrated && g_wifi.connected()) {
+            g_next_backfill_attempt = EspClock::now() + kBackfillRetryPeriod;
+            if (try_backfill_history(now_unix)) g_history_hydrated = true;
+        }
     } else {
-        Serial.println("# history: clock not synced; starting fresh");
+        Serial.println("# history: clock not synced; will backfill once synced");
     }
 
     const auto now = EspClock::now();

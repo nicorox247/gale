@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include <wx/backfill.hpp>
 #include <wx/command.hpp>
 #include <wx/dense.hpp>
 #include <wx/features.hpp>
@@ -329,6 +330,61 @@ TEST_CASE("nn_forecast returns a valid probability distribution") {
     for (const float p : forecast.class_probabilities) CHECK(p <= forecast.class_probabilities[forecast.best_class]);
     CHECK(forecast.best_class < nn_weights::kClassCount);
     CHECK_FALSE(to_string(forecast).empty());
+}
+
+// ---------------------------------------------------------------- backfill
+TEST_CASE("make_backfill_url derives /backfill from receiver /ingest URLs") {
+    std::array<char, 256> buf{};
+
+    const auto url = make_backfill_url("https://wx-receiver.onrender.com/ingest", "wx-node-01", 360, 1'796'415'480, 60, buf);
+    REQUIRE(url.has_value());
+    CHECK(*url == "https://wx-receiver.onrender.com/backfill?device=wx-node-01&minutes=360&now=1796415480&step=60");
+
+    // Non-receiver URLs (e.g. Google Apps Script) are cleanly skipped.
+    CHECK_FALSE(make_backfill_url("https://script.google.com/macros/s/abc/exec", "wx-node-01", 360, 1'796'415'480, 60, buf)
+                    .has_value());
+    // Invalid inputs and too-small buffers are rejected.
+    CHECK_FALSE(make_backfill_url("https://example.com/ingest", "wx-node-01", 360, 0, 60, buf).has_value());
+    std::array<char, 24> tiny{};
+    CHECK_FALSE(make_backfill_url("https://example.com/ingest", "wx-node-01", 360, 1'796'415'480, 60, tiny).has_value());
+}
+
+TEST_CASE("parse_backfill_line parses valid rows, gaps, and rejects malformed/implausible input") {
+    const auto r = parse_backfill_line("12.34,55.12,1013.2500\r");
+    REQUIRE(r.has_value());
+    CHECK(r->temperature.value == doctest::Approx(12.34).epsilon(1e-4));
+    CHECK(r->humidity.value == doctest::Approx(55.12).epsilon(1e-4));
+    CHECK(r->pressure.value == doctest::Approx(1013.25).epsilon(1e-4));
+
+    CHECK_FALSE(parse_backfill_line("-").has_value());
+    CHECK_FALSE(parse_backfill_line("  ").has_value());
+    CHECK_FALSE(parse_backfill_line("12.34,55.12").has_value());
+    CHECK_FALSE(parse_backfill_line("12.34,55.12,1013.25,99").has_value());
+    CHECK_FALSE(parse_backfill_line("abc,55.12,1013.25").has_value());
+    CHECK_FALSE(parse_backfill_line("12.34,150.0,1013.25").has_value());  // humidity out of plausible range
+}
+
+TEST_CASE("backfilling 360 slots enables immediate MLP forecast on tick 0") {
+    StaticRingBuffer<Reading, 361> history;
+    for (int i = 0; i < 360; ++i) {
+        const auto parsed = parse_backfill_line("15.00,60.00,1010.0000");
+        REQUIRE(parsed.has_value());
+        history.push(parsed);
+    }
+    // Live tick 0 pushes the 361st slot.
+    history.push(Reading{.temperature = 16.0_degC, .humidity = RelHumidity{55.0f}, .pressure = 1012.0_hPa});
+
+    const auto input = make_forecast_input(history, 37.5_m, 180, 360, 1'796'415'480);
+    REQUIRE(input.has_value());
+    const auto mlp = make_mlp32();
+    const Forecast f = mlp.predict(*input);
+    CHECK(f.rain_prob >= 0.0f);
+    CHECK(f.rain_prob <= 1.0f);
+    CHECK(std::isfinite(f.temp_6h.value));
+    CHECK(std::isfinite(f.pressure_6h.value));
+
+    history.clear();
+    CHECK(history.size() == 0);
 }
 
 // ---------------------------------------------------------------- entry point
