@@ -1,6 +1,7 @@
 // Talks to server/receiver.py. Point VITE_API_BASE at wherever that's
 // running (see .env.example) — a laptop on your bench now, a public host
 // later, no code changes either way.
+// s
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000";
 
 export interface MlpForecast {
