@@ -150,7 +150,7 @@ async def latest() -> dict[str, Any]:
 @app.get("/history")
 async def history(limit: int = 200) -> dict[str, Any]:
     """The most recent `limit` packets, oldest first, for charting."""
-    limit = max(1, min(limit, 2000))
+    limit = max(1, min(limit, 20000))
     assert _pool is not None
     async with _pool.acquire() as conn:
         rows = await conn.fetch(
