@@ -11,6 +11,7 @@
 
 #include <wx/command.hpp>
 #include <wx/fixed_text.hpp>
+#include <wx/nn_forecast.hpp>
 #include <wx/reading.hpp>
 #include <wx/ring_buffer.hpp>
 #include <wx/telemetry.hpp>
@@ -201,6 +202,52 @@ TEST_CASE("telemetry refuses to truncate") {
     const Packet p{.seq = 1, .unix_s = 0, .uptime_ms = 0, .result = std::unexpected(SensorError::NotFound)};
     std::array<char, 16> tiny{};
     CHECK_FALSE(to_json(p, "node", tiny).has_value());
+}
+
+// ---------------------------------------------------------------- 2: NN forecaster
+TEST_CASE("build_features needs 3 h of history and a synced clock") {
+    StaticRingBuffer<Reading, 181> history;
+    for (int i = 0; i < 181; ++i) history.push(Reading{.pressure = 1013.0_hPa, .humidity = RelHumidity{50.0f}});
+
+    CHECK_FALSE(build_features(history, 0.0_m, std::chrono::seconds{60}, 0).has_value());  // clock not synced
+
+    StaticRingBuffer<Reading, 181> short_history;
+    short_history.push(Reading{.pressure = 1013.0_hPa, .humidity = RelHumidity{50.0f}});
+    CHECK_FALSE(build_features(short_history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480).has_value());
+
+    CHECK(build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480).has_value());
+}
+
+TEST_CASE("build_features reports pressure deltas relative to now") {
+    StaticRingBuffer<Reading, 181> history;
+    for (int i = 0; i < 181; ++i) {
+        const float pressure = 1000.0f + static_cast<float>(i) * 0.1f;  // rising 0.1 hPa/sample
+        history.push(Reading{.pressure = Pressure{pressure}, .humidity = RelHumidity{50.0f}});
+    }
+    const auto features = build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480);
+    REQUIRE(features.has_value());
+    // 1 h = 60 samples at a 60 s period, so delta_1h is 60 steps' worth of the 0.1 hPa/sample rise.
+    CHECK((*features)[1] == doctest::Approx(6.0).epsilon(1e-4));   // pressure_delta_1h
+    CHECK((*features)[2] == doctest::Approx(12.0).epsilon(1e-4));  // pressure_delta_2h
+    CHECK((*features)[3] == doctest::Approx(18.0).epsilon(1e-4));  // pressure_delta_3h
+}
+
+TEST_CASE("nn_forecast returns a valid probability distribution") {
+    const std::array<float, nn_weights::kFeatureCount> features{
+        1013.0f, 0.0f, 0.0f, 0.0f, 20.0f, 50.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f,
+    };
+    const auto forecast = nn_forecast(features);
+
+    float sum = 0.0f;
+    for (const float p : forecast.class_probabilities) {
+        CHECK(p >= 0.0f);
+        CHECK(p <= 1.0f);
+        sum += p;
+    }
+    CHECK(sum == doctest::Approx(1.0).epsilon(1e-4));
+    for (const float p : forecast.class_probabilities) CHECK(p <= forecast.class_probabilities[forecast.best_class]);
+    CHECK(forecast.best_class < nn_weights::kClassCount);
+    CHECK_FALSE(to_string(forecast).empty());
 }
 
 // ---------------------------------------------------------------- entry point

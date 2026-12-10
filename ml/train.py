@@ -113,7 +113,13 @@ def fetch_weather_history(start: dt.date, end: dt.date) -> pd.DataFrame:
                 "start_date": chunk_start.isoformat(),
                 "end_date": chunk_end.isoformat(),
                 "hourly": ",".join(HOURLY_VARS),
-                "timezone": "America/New_York",
+                # UTC, not Eastern: the board has no timezone/DST logic (see
+                # wx::month_from_unix in zambretti.hpp, which already takes
+                # the same shortcut for month), so month/hour features here
+                # must use the same breakdown the chip can actually produce
+                # from a bare unix_s, or training sees a different hour than
+                # inference ever will.
+                "timezone": "UTC",
             },
             timeout=30,
         )
