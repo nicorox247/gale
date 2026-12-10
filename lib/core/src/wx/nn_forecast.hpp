@@ -1,7 +1,12 @@
-// The neural-network forecaster: Zambretti's counterpart, a tiny MLP
-// trained offline (ml/train.py) on Manhattan's historical weather record
-// and run here from the same sea-level-pressure history Zambretti uses,
-// plus humidity's own trend and the time of year/day.
+// The neural-network forecaster: not an independent competitor to
+// Zambretti, but an extension of it -- same sea-level-pressure history,
+// plus humidity's own trend, the time of year/day, and Zambretti's own
+// forecast rank as one of the inputs. Zambretti gives a letter with no
+// notion of confidence; this is trained (ml/train.py) on Manhattan's
+// historical weather record to turn that into an actual probability of
+// rain, using the rest of the feature vector to correct Zambretti case by
+// case rather than just repeating its call (checked in training via the
+// "spread of predicted probability within a fixed Zambretti rank" metric).
 //
 // build_features() must produce features in exactly the order and
 // definition ml/train.py's build_features() does -- lib/core/src/wx/
@@ -79,17 +84,22 @@ constexpr void linear(const std::array<float, InN>& in, const std::array<float, 
 
 // The feature vector nn_forecast() expects, in the order ml/train.py's
 // build_features() produces it: sea-level pressure, its 1/2/3 h deltas,
-// temperature, humidity, humidity's 3 h delta, then month and hour of day
-// each as (sin, cos). Empty if the history does not yet reach back 3 h (same
-// reasoning as Zambretti's kTrendAvailable) or the clock has not synced
-// (unix_s <= 0): month/hour need wall-clock time, not just uptime.
+// Zambretti's own forecast rank ('A'=0 .. 'Z'=25), temperature, humidity,
+// humidity's 3 h delta, then month and hour of day each as (sin, cos).
+// `zambretti` is the forecast the caller already computed this tick (e.g.
+// main.cpp's zambretti_now()) -- taken as a parameter rather than
+// recomputed here so the two never duplicate the same classify_trend/
+// zambretti() work for one sample. Empty if the history does not yet reach
+// back 3 h (same reasoning as Zambretti's kTrendAvailable), the clock has
+// not synced (unix_s <= 0), or Zambretti itself has nothing yet -- all of
+// which the caller's own zambretti_now() already had to resolve first.
 // Not constexpr: std::sin/std::cos below aren't, same reason zambretti.hpp's
 // to_sea_level (std::pow) isn't either.
 template <std::size_t N>
 [[nodiscard]] inline std::optional<std::array<float, nn_weights::kFeatureCount>> build_features(
     const StaticRingBuffer<Reading, N>& history, Altitude altitude, std::chrono::seconds sample_period,
-    std::int64_t unix_s) noexcept {
-    if (unix_s <= 0) return std::nullopt;
+    std::int64_t unix_s, const std::optional<ZambrettiForecast>& zambretti) noexcept {
+    if (unix_s <= 0 || !zambretti) return std::nullopt;
     const auto month = month_from_unix(unix_s);
     if (!month) return std::nullopt;
 
@@ -107,6 +117,7 @@ template <std::size_t N>
     const float delta_1h = sea_level_now - to_sea_level(then_1h->pressure, altitude).value;
     const float delta_2h = sea_level_now - to_sea_level(then_2h->pressure, altitude).value;
     const float delta_3h = sea_level_now - to_sea_level(then_3h->pressure, altitude).value;
+    const float zambretti_rank = static_cast<float>(zambretti->letter - 'A');
     const float humidity_delta_3h = now->humidity.value - then_3h->humidity.value;
 
     constexpr float kPi = std::numbers::pi_v<float>;
@@ -114,7 +125,7 @@ template <std::size_t N>
     const float hour_angle = 2.0f * kPi * static_cast<float>(nn_detail::hour_from_unix(unix_s)) / 24.0f;
 
     return std::array<float, nn_weights::kFeatureCount>{
-        sea_level_now, delta_1h, delta_2h, delta_3h,
+        sea_level_now, delta_1h, delta_2h, delta_3h, zambretti_rank,
         now->temperature.value, now->humidity.value, humidity_delta_3h,
         std::sin(month_angle), std::cos(month_angle),
         std::sin(hour_angle), std::cos(hour_angle),

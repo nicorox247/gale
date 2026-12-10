@@ -205,36 +205,40 @@ TEST_CASE("telemetry refuses to truncate") {
 }
 
 // ---------------------------------------------------------------- 2: NN forecaster
-TEST_CASE("build_features needs 3 h of history and a synced clock") {
+TEST_CASE("build_features needs 3 h of history, a synced clock, and a Zambretti forecast") {
     StaticRingBuffer<Reading, 181> history;
     for (int i = 0; i < 181; ++i) history.push(Reading{.pressure = 1013.0_hPa, .humidity = RelHumidity{50.0f}});
+    const auto z = zambretti(1013.0_hPa, PressureTrend::Steady, December);
 
-    CHECK_FALSE(build_features(history, 0.0_m, std::chrono::seconds{60}, 0).has_value());  // clock not synced
+    CHECK_FALSE(build_features(history, 0.0_m, std::chrono::seconds{60}, 0, z).has_value());  // clock not synced
+    CHECK_FALSE(build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480, std::nullopt).has_value());
 
     StaticRingBuffer<Reading, 181> short_history;
     short_history.push(Reading{.pressure = 1013.0_hPa, .humidity = RelHumidity{50.0f}});
-    CHECK_FALSE(build_features(short_history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480).has_value());
+    CHECK_FALSE(build_features(short_history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480, z).has_value());
 
-    CHECK(build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480).has_value());
+    CHECK(build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480, z).has_value());
 }
 
-TEST_CASE("build_features reports pressure deltas relative to now") {
+TEST_CASE("build_features reports pressure deltas relative to now, and Zambretti's rank") {
     StaticRingBuffer<Reading, 181> history;
     for (int i = 0; i < 181; ++i) {
         const float pressure = 1000.0f + static_cast<float>(i) * 0.1f;  // rising 0.1 hPa/sample
         history.push(Reading{.pressure = Pressure{pressure}, .humidity = RelHumidity{50.0f}});
     }
-    const auto features = build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480);
+    const auto z = zambretti(1013.0_hPa, PressureTrend::Rising, December);
+    const auto features = build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480, z);
     REQUIRE(features.has_value());
     // 1 h = 60 samples at a 60 s period, so delta_1h is 60 steps' worth of the 0.1 hPa/sample rise.
     CHECK((*features)[1] == doctest::Approx(6.0).epsilon(1e-4));   // pressure_delta_1h
     CHECK((*features)[2] == doctest::Approx(12.0).epsilon(1e-4));  // pressure_delta_2h
     CHECK((*features)[3] == doctest::Approx(18.0).epsilon(1e-4));  // pressure_delta_3h
+    CHECK((*features)[4] == doctest::Approx(static_cast<double>(z.letter - 'A')).epsilon(1e-6));  // zambretti_rank
 }
 
 TEST_CASE("nn_forecast returns a valid probability distribution") {
     const std::array<float, nn_weights::kFeatureCount> features{
-        1013.0f, 0.0f, 0.0f, 0.0f, 20.0f, 50.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f,
+        1013.0f, 0.0f, 0.0f, 0.0f, 4.0f, 20.0f, 50.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f,
     };
     const auto forecast = nn_forecast(features);
 

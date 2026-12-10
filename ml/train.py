@@ -90,6 +90,7 @@ FEATURE_COLUMNS = [
     "pressure_delta_1h",
     "pressure_delta_2h",
     "pressure_delta_3h",
+    "zambretti_rank",
     "temperature",
     "humidity",
     "humidity_delta_3h",
@@ -98,6 +99,48 @@ FEATURE_COLUMNS = [
     "hour_sin",
     "hour_cos",
 ]
+
+# A vectorized port of wx::zambretti (lib/core/src/wx/zambretti.hpp) -- same
+# tables, same thresholds, same summer shift. Ported rather than imported
+# since this runs on 20 years of hourly rows (numpy ops throughout, no
+# per-row Python loop, so it stays one vectorized pass over the whole
+# dataset -- an explicit Python-side sliding window would just be slower).
+# Zambretti's own forecast is used here as an input feature, not just a
+# baseline to compare against: the NN gets to build on it rather than
+# re-derive it from scratch, and in testing this measurably helped recall
+# without the model collapsing into just repeating Zambretti's call (see the
+# "spread of predicted probability within a fixed Zambretti rank" check in
+# evaluate()).
+ZAMBRETTI_TREND_THRESHOLD_HPA = 1.6
+ZAMBRETTI_BOTTOM_HPA = 950.0
+ZAMBRETTI_TOP_HPA = 1050.0
+ZAMBRETTI_RANGE_HPA = ZAMBRETTI_TOP_HPA - ZAMBRETTI_BOTTOM_HPA
+ZAMBRETTI_STEP_HPA = ZAMBRETTI_RANGE_HPA / 22.0
+ZAMBRETTI_SUMMER_SHIFT_HPA = 0.07 * ZAMBRETTI_RANGE_HPA
+ZAMBRETTI_SUMMER_MONTHS = {4, 5, 6, 7, 8, 9}
+
+# Index = step on the 950-1050 hPa scale; value = forecast rank (0 = 'A' .. 25 = 'Z').
+ZAMBRETTI_RISING = np.array([25, 25, 25, 24, 24, 19, 16, 12, 11, 9, 8, 6, 5, 2, 1, 1, 0, 0, 0, 0, 0, 0])
+ZAMBRETTI_STEADY = np.array([25, 25, 25, 25, 25, 25, 23, 23, 22, 18, 15, 13, 10, 4, 1, 1, 0, 0, 0, 0, 0, 0])
+ZAMBRETTI_FALLING = np.array([25, 25, 25, 25, 25, 25, 25, 25, 23, 23, 21, 20, 17, 14, 7, 3, 1, 1, 1, 0, 0, 0])
+ZAMBRETTI_TABLES_BY_TREND = np.stack([ZAMBRETTI_FALLING, ZAMBRETTI_STEADY, ZAMBRETTI_RISING])  # trend index: -1,0,1 -> 0,1,2
+
+
+def zambretti_rank(pressure_msl: pd.Series, pressure_delta_3h: pd.Series, month: np.ndarray) -> np.ndarray:
+    """Zambretti's forecast, as a 0-25 rank ('A'=0 settled fine .. 'Z'=25
+    stormy), vectorized over every row at once."""
+    trend = np.where(pressure_delta_3h > ZAMBRETTI_TREND_THRESHOLD_HPA, 1,
+                      np.where(pressure_delta_3h < -ZAMBRETTI_TREND_THRESHOLD_HPA, -1, 0))
+    summer = np.isin(month, list(ZAMBRETTI_SUMMER_MONTHS))
+    p = pressure_msl.to_numpy(dtype=np.float64).copy()
+    p = np.where(summer & (trend == 1), p + ZAMBRETTI_SUMMER_SHIFT_HPA, p)
+    p = np.where(summer & (trend == -1), p - ZAMBRETTI_SUMMER_SHIFT_HPA, p)
+
+    steps = (p - ZAMBRETTI_BOTTOM_HPA) / ZAMBRETTI_STEP_HPA
+    option = np.clip(np.floor(steps), 0, 21).astype(np.int64)
+    table_index = trend + 1  # falling=-1 -> 0, steady=0 -> 1, rising=1 -> 2
+    return ZAMBRETTI_TABLES_BY_TREND[table_index, option].astype(np.float32)
+
 
 HIDDEN1 = 16
 HIDDEN2 = 8
@@ -161,6 +204,7 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     out["pressure_delta_1h"] = df["pressure_msl"].diff(1)
     out["pressure_delta_2h"] = df["pressure_msl"].diff(2)
     out["pressure_delta_3h"] = df["pressure_msl"].diff(3)
+    out["zambretti_rank"] = zambretti_rank(df["pressure_msl"], out["pressure_delta_3h"], df.index.month.to_numpy())
     out["temperature"] = df["temperature_2m"]
     out["humidity"] = df["relative_humidity_2m"]
     out["humidity_delta_3h"] = df["relative_humidity_2m"].diff(3)
@@ -292,15 +336,26 @@ def train_model(
     return model
 
 
-def evaluate(model: TinyMLP, train_y: np.ndarray, val_x: np.ndarray, val_y: np.ndarray, class_names: list[str]) -> None:
+def evaluate(
+    model: TinyMLP, train_y: np.ndarray, val_x: np.ndarray, val_y: np.ndarray, class_names: list[str],
+    val_zambretti_rank: np.ndarray | None = None,
+) -> None:
     """Prints accuracy against the majority-class baseline (always predict
     the commonest training label) and a per-class precision/recall/confusion
     breakdown -- top-line accuracy alone hides whether a model is actually
     any good at the classes that matter (e.g. rain, storm) or just coasting
-    on the common ones (clear, cloudy)."""
+    on the common ones (clear, cloudy). For a 2-class model, also prints a
+    calibration table and Brier score (the model is supposed to produce a
+    genuine probability, not just a label, so "is it calibrated" is its own
+    question, separate from accuracy). If val_zambretti_rank is given (i.e.
+    Zambretti's own forecast is one of the input features), also checks
+    whether the model still uses the rest of the feature vector, or just
+    learned to repeat Zambretti's call.
+    """
     n_classes = len(class_names)
     with torch.no_grad():
-        predicted = model(torch.tensor(val_x, dtype=torch.float32)).argmax(dim=1).numpy()
+        probabilities = torch.softmax(model(torch.tensor(val_x, dtype=torch.float32)), dim=1).numpy()
+    predicted = probabilities.argmax(axis=1)
 
     majority_class = np.bincount(train_y, minlength=n_classes).argmax()
     majority_baseline_acc = float((val_y == majority_class).mean())
@@ -320,6 +375,34 @@ def evaluate(model: TinyMLP, train_y: np.ndarray, val_x: np.ndarray, val_y: np.n
     print(f"  {'precision':10s}" + "".join(
         f"{(confusion[i, i] / confusion[:, i].sum() if confusion[:, i].sum() > 0 else float('nan')):10.3f}"
         for i in range(n_classes)))
+
+    if n_classes == 2:
+        p_rain = probabilities[:, 1]
+        brier = float(np.mean((p_rain - val_y) ** 2))
+        print(f"  Brier score (lower = better calibrated; 0.25 = always guessing 50%): {brier:.4f}")
+        bin_edges = np.linspace(0.0, 1.0, 11)
+        bin_index = np.clip(np.digitize(p_rain, bin_edges[1:-1]), 0, 9)
+        print(f"  calibration ('{class_names[1]}'): predicted probability vs. actual frequency, by bin")
+        for b in range(10):
+            mask = bin_index == b
+            if mask.sum() == 0:
+                continue
+            print(f"    [{bin_edges[b]:.1f}, {bin_edges[b + 1]:.1f})  n={mask.sum():6d}  "
+                  f"predicted avg {p_rain[mask].mean():.3f}  actual freq {val_y[mask].mean():.3f}")
+
+    if val_zambretti_rank is not None:
+        # Does the model still use the rest of the feature vector, or did it
+        # just learn to repeat Zambretti's call? Group predicted P(rain) by
+        # Zambretti's own rank and look at the spread within each group: near
+        # 0 means the net's answer is (almost) a pure function of Zambretti's
+        # rank alone; a real spread means the other features still move the
+        # prediction for a fixed Zambretti call.
+        p_rain = probabilities[:, 1] if n_classes == 2 else probabilities.max(axis=1)
+        spreads = [p_rain[val_zambretti_rank == r].std()
+                   for r in np.unique(val_zambretti_rank) if (val_zambretti_rank == r).sum() > 1]
+        if spreads:
+            print(f"  spread of predicted probability within a fixed Zambretti rank: "
+                  f"mean std {np.mean(spreads):.3f} (near 0 = model just repeats Zambretti's call)")
 
 
 def format_float_array(values: np.ndarray) -> str:
@@ -416,7 +499,8 @@ def main() -> None:
 
     model = train_model(train_x, train_l.to_numpy(), val_x, val_l.to_numpy(),
                          len(class_names), args.epochs, args.seed, args.class_weight, args.ordinal_weight)
-    evaluate(model, train_l.to_numpy(), val_x, val_l.to_numpy(), class_names)
+    val_zambretti_rank = val_f["zambretti_rank"].to_numpy() if "zambretti_rank" in val_f.columns else None
+    evaluate(model, train_l.to_numpy(), val_x, val_l.to_numpy(), class_names, val_zambretti_rank)
     write_weights_header(model, feature_mean, feature_std, class_names)
 
 
