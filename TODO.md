@@ -48,18 +48,65 @@
       conversation but not built. Needs a decision on committing the URL to
       the repo, since the firmware currently treats it as secret
       (`is_secret()` in `command.hpp`).
+- [x] Zambretti's pressure-trend ring buffer persisted to NVS flash
+      (`lib/hal/src/wx/hal/history_store.hpp`/`.cpp`), saved every 10 pushes
+      (~10 min) to limit flash wear. Restored on boot only if a snapshot of
+      the exact same size exists and is no older than ~12 min — bridges a
+      reboot/OTA update without resetting the 3h trend window, but a board
+      offline for longer (e.g. a day) correctly discards the stale snapshot
+      and starts fresh.
 
 ## Modeling (the actual point of the project)
 
-- [ ] Zambretti forecaster: done (`lib/core/src/wx/zambretti.hpp`, Tier 0
+- [x] Zambretti forecaster: done (`lib/core/src/wx/zambretti.hpp`, Tier 0
       baseline), feeding into telemetry as `"zambretti"`.
-- [ ] Neural network forecaster: not started. Needs training data, a model,
-      on-chip inference (e.g. TFLite Micro or similar), and a second
-      telemetry field to compare against Zambretti.
-- [ ] Comparison/evaluation between the two forecasters: not started —
-      depends on the NN existing first.
+- [ ] Neural network forecaster: trained, not yet wired into the firmware.
+      Not an independent competitor to Zambretti — an extension of it:
+      Zambretti's own forecast rank ('A'=0..'Z'=25) is one of its 12 input
+      features, and the net is trained to turn that (plus pressure/humidity
+      trends and time of year/day) into an actual probability of rain,
+      rather than just a letter with no notion of confidence. Checked that
+      it isn't just learning to repeat Zambretti's call (see
+      `evaluate()`'s "spread of predicted probability within a fixed
+      Zambretti rank" in `ml/train.py`).
+        - Trained offline (`ml/train.py`) on Manhattan's public historical
+          weather record (Open-Meteo), not the board's own logs — the
+          relationship it learns is physical, not specific to this sensor,
+          and the public record covers decades where the board has only run
+          for weeks.
+        - On-chip inference is written and host-tested
+          (`lib/core/src/wx/nn_forecast.hpp`/`nn_weights.hpp`), but nothing
+          calls it yet. Still needed: an `"nn"` telemetry field
+          (`main.cpp`/`telemetry.hpp`), a matching column in
+          `server/receiver.py`, and the on-chip resource benchmarks
+          (latency, flash/RAM) against Zambretti.
+- [ ] Comparison/evaluation between the two forecasters: a frozen copy of
+      the model trained without Zambretti's feature is kept
+      (`ml/models/nn_weights_no_zambretti.hpp`) for a before/after
+      comparison, but live, on-device comparison against Zambretti depends
+      on the telemetry wiring above landing first.
 
 ## Nice to have
 
 - [ ] Dashboard: once there's a second forecast field, add a panel
-      comparing Zambretti vs. the NN side by side.
+      comparing Zambretti vs. the NN side by side, and — once there's
+      enough live data — a running accuracy/calibration check against what
+      actually happened.
+
+## Dashboard polish (done)
+
+- [x] Zambretti forecast widget (`ForecastCard.tsx`): current forecast,
+      recent-change history, and an expandable A-Z legend — replaced an
+      earlier tab-based layout.
+- [x] Digital clock (Eastern Time) in the header, with an icon (sunrise /
+      sun / sunset / moon) based on a real sunrise/sunset calculation for
+      Manhattan's coordinates (`src/sunTimes.ts`) — not just fixed clock-hour
+      bands, so it tracks the actual seasonal shift and DST correctly.
+- [x] Fahrenheit/Celsius toggle on the Temperature chart (defaults to °F).
+- [x] Responsive layout: Flexbox instead of CSS Grid (so the Zambretti
+      widget and the metric tiles can be sized independently), with
+      breakpoint-tiered `max-width` caps so tiles don't balloon when alone
+      on the last row, and a single-column stack under 640px.
+- [x] Sticky header (title + clock stay visible while scrolling).
+- [x] `og:image`/`twitter:image` meta tags in `dashboard/index.html` for
+      link-preview cards (`dashboard/public/gale_ss.png`).

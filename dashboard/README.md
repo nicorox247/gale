@@ -1,9 +1,14 @@
 # Dashboard
 
-A React dashboard for `server/receiver.py`: live charts for temperature,
-humidity, pressure and gas resistance, plus a status banner that answers
-"is the board actually online right now" — last-seen time, firmware
-version, `seq` gaps (missed uploads), all without the Google Sheet.
+A React dashboard for `server/receiver.py`: live charts for temperature
+(with a °F/°C toggle), humidity, pressure and gas resistance; a Zambretti
+forecast widget (current forecast, recent changes, an expandable A-Z
+legend); a status banner that answers "is the board actually online right
+now" — last-seen time, firmware version, `seq` gaps (missed uploads); and a
+digital clock in the header showing Eastern Time with a sunrise/sun/
+sunset/moon icon (a real sunrise/sunset calculation for Manhattan, not
+fixed clock-hour bands — see `src/sunTimes.ts`). All without the Google
+Sheet.
 
 ## Run it
 
@@ -42,9 +47,11 @@ physically doing this over USB there — it's not remote-configurable yet.
 
 ## Notes
 
-- `server/receiver.py`'s CORS is wide open (`allow_origins=["*"]`) for local
-  dev. Tighten that to the dashboard's real origin before pointing a public
-  deployment at a board that leaves the house network.
+- `server/receiver.py`'s CORS defaults to wide open (`allow_origins=["*"]`)
+  for local dev, via the `CORS_ORIGINS` env var. The deployed receiver has
+  this locked to `https://gale-sigma.vercel.app` (exact match, no trailing
+  slash) — add `http://localhost:5173` as a second comma-separated origin
+  there if you need local dev against the deployed receiver too.
 - `/health`'s online/offline threshold (`OFFLINE_AFTER_SECONDS`) assumes the
   board's default 60 s sample period; adjust it if `WX_SAMPLE_SECONDS`
   changes.
