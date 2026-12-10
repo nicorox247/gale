@@ -284,14 +284,14 @@ TEST_CASE("golden test: raw readings -> features -> MLP and Linear match PyTorch
 // ---------------------------------------------------------------- 5: NN forecaster (ml/)
 TEST_CASE("build_features needs 3 h of history, a synced clock, and a Zambretti forecast") {
     StaticRingBuffer<Reading, 181> history;
-    for (int i = 0; i < 181; ++i) history.push(Reading{.pressure = 1013.0_hPa, .humidity = RelHumidity{50.0f}});
+    for (int i = 0; i < 181; ++i) history.push(Reading{.humidity = RelHumidity{50.0f}, .pressure = 1013.0_hPa});
     const auto z = zambretti(1013.0_hPa, PressureTrend::Steady, December);
 
     CHECK_FALSE(build_features(history, 0.0_m, std::chrono::seconds{60}, 0, z).has_value());  // clock not synced
     CHECK_FALSE(build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480, std::nullopt).has_value());
 
     StaticRingBuffer<Reading, 181> short_history;
-    short_history.push(Reading{.pressure = 1013.0_hPa, .humidity = RelHumidity{50.0f}});
+    short_history.push(Reading{.humidity = RelHumidity{50.0f}, .pressure = 1013.0_hPa});
     CHECK_FALSE(build_features(short_history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480, z).has_value());
 
     CHECK(build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480, z).has_value());
@@ -301,7 +301,7 @@ TEST_CASE("build_features reports pressure deltas relative to now, and Zambretti
     StaticRingBuffer<Reading, 181> history;
     for (int i = 0; i < 181; ++i) {
         const float pressure = 1000.0f + static_cast<float>(i) * 0.1f;  // rising 0.1 hPa/sample
-        history.push(Reading{.pressure = Pressure{pressure}, .humidity = RelHumidity{50.0f}});
+        history.push(Reading{.humidity = RelHumidity{50.0f}, .pressure = Pressure{pressure}});
     }
     const auto z = zambretti(1013.0_hPa, PressureTrend::Rising, December);
     const auto features = build_features(history, 0.0_m, std::chrono::seconds{60}, 1'796'415'480, z);
