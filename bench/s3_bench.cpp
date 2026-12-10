@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <wx/features.hpp>
@@ -149,12 +150,11 @@ void run_ladder_size(wx::bench::ModelWeightsView<H> w, int runs_slow, int runs_f
     }
 
     // Step 7: int8 weights via the exact same Dense<In, Out, std::int8_t> template.
-    auto* s7_owner = new wx::bench::Step7Int8Model<H>(w);
+    const auto s7_owner = std::make_unique<wx::bench::Step7Int8Model<H>>(w);
     const auto s7 = s7_owner->view();
     print_csv("ladder", "step7_int8_dense", "platform", h,
               measure_cycles([&](const wx::FeatureVec& f) { return s7.forward_features(f); }, 100, runs_fast),
               "int8 weights");
-    delete s7_owner;
 }
 
 }  // namespace
