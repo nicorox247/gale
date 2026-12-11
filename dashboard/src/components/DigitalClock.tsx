@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
+import { TIME_ZONE } from "../format";
 import { getSunTimes } from "../sunTimes";
-
-const TIME_ZONE = "America/New_York";
 
 // Board is deployed in Manhattan; any point in it gives sunrise/sunset times
 // within a minute or two of each other, so this doesn't need to be exact.
@@ -16,6 +15,14 @@ const FORMAT = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
   hour12: true,
   timeZoneName: "short",
+});
+
+// "THU DEC 10", for the small line under the time.
+const DATE = new Intl.DateTimeFormat("en-US", {
+  timeZone: TIME_ZONE,
+  weekday: "short",
+  month: "short",
+  day: "numeric",
 });
 
 function part(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): string {
@@ -59,7 +66,7 @@ export function DigitalClock() {
           {hour}:{minute}
         </span>
         <span className="digital-clock-meta">
-          {dayPeriod} {zone}
+          {dayPeriod} {zone} · {DATE.format(now).replace(",", "").toUpperCase()}
         </span>
       </div>
       <div className="digital-clock-icon-wrap">

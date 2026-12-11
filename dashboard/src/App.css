@@ -1,11 +1,13 @@
-.app {
-  color-scheme: light;
-  --surface-1: #ffffff;
-  --page-plane: #f9f9f9;
-  --text-primary: #191919;
-  --text-secondary: #666666;
+/* Layout and look of the dashboard. Sizes are in rem, and the root font size
+   follows the window, so the page fills a laptop or a projector the same way
+   without scrolling. */
+
+:root {
+  --surface: #ffffff;
+  --page: #f9f9f9;
+  --text: #191919;
+  --text-muted: #666666;
   --gridline: #e7e7e7;
-  --baseline: #c2c2c2;
   --border: rgba(11, 11, 11, 0.1);
   --series-1: #257de0; /* blue */
   --series-3: #00b894; /* aqua */
@@ -14,590 +16,486 @@
   --status-serious: #f18a59;
   --status-critical: #dc3c3d;
 
-  background: var(--page-plane);
-  color: var(--text-primary);
-  min-height: 100vh;
-  padding: 24px 32px 48px;
-}
-
-/* Tailwind's sm breakpoint (640px), in plain CSS — no new build tooling for
-   one phone-width tweak. The grid itself is already fluid (minmax() already
-   reflows to one column on a narrow screen); this just reclaims the side
-   padding and shrinks the header so content isn't squeezed on a phone. */
-@media (max-width: 640px) {
-  .app {
-    padding: 16px 12px 32px;
-  }
-
-  .app-header h1 {
-    font-size: 19px;
-  }
-
-  .status-banner {
-    font-size: 13px;
-    padding: 10px 12px;
-  }
-
-  .metric-grid > * {
-    flex-basis: 100%;
-  }
+  /* The smaller of 1.05% of the width and 1.9% of the height, so neither
+     direction overflows. */
+  font-size: clamp(12px, min(1.05vw, 1.9vh), 26px);
 }
 
 @media (prefers-color-scheme: dark) {
-  .app {
-    color-scheme: dark;
-    --surface-1: #191919;
-    --page-plane: #0b0b0b;
-    --text-primary: #efefef;
-    --text-secondary: #9c9c9c;
+  :root {
+    --surface: #191919;
+    --page: #0b0b0b;
+    --text: #efefef;
+    --text-muted: #9c9c9c;
     --gridline: #303030;
-    --baseline: #474747;
     --border: rgba(255, 255, 255, 0.1);
     --series-1: #338ced;
     --series-3: #00a888;
-    --status-good: #0aac23;
-    --status-warning: #fbb315;
-    --status-serious: #f18a59;
     --status-critical: #eb6263;
   }
 }
 
-/* Sticky nav bar: cancels .app's own top/side padding so it spans full
-   width while stuck to the viewport, then re-adds the same padding amounts
-   so its content lines up with everything below it. */
-.app-header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 28px;
-  flex-wrap: wrap;
-  background: var(--page-plane);
-  margin: -24px -32px 20px;
-  padding: 16px 32px;
-  border-bottom: 1px solid var(--border);
+body {
+  background: var(--page);
+  color: var(--text);
 }
 
-.app-title-group {
-  display: flex;
-  flex-direction: column;
-}
-
-.app-header h1 {
+h1,
+h2,
+p {
   margin: 0;
-  font-size: 22px;
-  font-weight: 600;
 }
 
-.app-subtitle {
-  margin: 2px 0 0;
-  color: var(--text-secondary);
-  font-size: 13px;
+/* ------------------------------------------------------------------ layout */
+
+.dashboard {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 1rem;
+  padding: 0 2rem 1.25rem;
 }
 
-@media (max-width: 640px) {
-  .app-header {
-    margin: -16px -12px 20px;
-    padding: 12px;
+/* Six equal cards: three columns, two rows. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  min-height: 0;
+}
+
+/* A phone can't fit it all on one screen, so there it stacks and scrolls. */
+@media (max-width: 700px) {
+  :root {
+    font-size: 14px;
+  }
+
+  .dashboard {
+    height: auto;
+    padding: 0 1rem 1rem;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    grid-auto-rows: 20rem;
   }
 }
 
-/* ------------------------------------------------------------ digital clock */
-.digital-clock {
+/* ------------------------------------------------------------------ header */
+
+.header {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  background: #0d1210;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  padding: 4px 12px;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
+  align-items: center;
+  gap: 1.75rem;
+  margin: 0 -2rem;
+  padding: 1rem 2rem;
+  border-bottom: 1px solid var(--border);
 }
 
+.header h1 {
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.subtitle {
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* The LCD-style clock and the sun/moon icon beside it (DigitalClock.tsx). */
 .digital-clock-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.6rem;
 }
 
-.digital-clock-icon-wrap {
+.digital-clock {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #f5f1e8;
-  border-radius: 10px;
-  padding: 6px;
-  flex-shrink: 0;
-}
-
-.digital-clock-icon {
-  width: 36px;
-  height: 36px;
-  display: block;
+  flex-direction: column;
+  background: #0d1210;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 0.25rem 0.75rem;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: #ffffff;
 }
 
 .digital-clock-time {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: 2px;
-  color: #ffffff;
-  text-shadow: 0 0 6px rgba(255, 255, 255, 0.5), 0 0 14px rgba(255, 255, 255, 0.25);
+  text-shadow:
+    0 0 6px rgba(255, 255, 255, 0.5),
+    0 0 14px rgba(255, 255, 255, 0.25);
   font-variant-numeric: tabular-nums;
 }
 
 .digital-clock-meta {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 10px;
+  font-size: 0.65rem;
   letter-spacing: 1.5px;
-  color: #ffffff;
   opacity: 0.6;
 }
 
-/* ---------------------------------------------------------- status banner */
-.status-banner {
+.digital-clock-icon-wrap {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  background: var(--surface-1);
+  padding: 0.375rem;
+  border-radius: 10px;
+  background: #f5f1e8;
+}
+
+.digital-clock-icon {
+  display: block;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+/* ------------------------------------------------------------------- cards */
+
+/* Every card: a head row (title, value), a note row, a body that takes the
+   leftover height, and a foot row. */
+.card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 1rem;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 12px 16px;
-  margin-bottom: 20px;
-  font-size: 14px;
-  color: var(--text-secondary);
 }
 
-.status-label {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.status-reason {
-  color: var(--text-secondary);
-}
-
-.status-sep {
-  width: 1px;
-  height: 14px;
-  background: var(--border);
-}
-
-.status-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  flex-shrink: 0;
-}
-
-.status-good .status-dot {
-  background: var(--status-good);
-}
-
-.status-critical .status-dot {
-  background: var(--status-critical);
-}
-
-.status-critical {
-  color: var(--status-critical);
-}
-
-/* ---------------------------------------------------------------- metrics */
-/* Flexbox, not Grid: Grid's columns are shared tracks, so the forecast
-   widget and the metric tiles were forced to the same width (shrinking one
-   to fix a gap always shrank the other). Flex items each carry their own
-   basis, so each can be sized independently while still wrapping. */
-.metric-grid {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start; /* so a short tile doesn't stretch to match a taller neighbor */
-  gap: 16px;
-}
-
-.forecast-grid-item {
-  flex: 1 1 420px; /* its own basis — independent of the metric tiles' size */
-  min-width: 0; /* let it shrink below content size on a narrow screen */
-}
-
-.metric-card {
-  flex: 1 1 340px; /* bigger than the forecast widget's basis isn't the point;
-    this is sized for chart/text readability on its own terms */
-  max-width: 480px; /* without this, a lone card or two left on the last row
-    (flex-grow: 1) claims all the row's leftover space and balloons */
-  min-width: 0;
-}
-
-.forecast-card {
-  min-height: 380px; /* ~a third taller than a plain metric tile's ~290px */
-  /* Deliberately not flex/flex-grow internally: a child stretching to fill
-     min-height shifts position the moment real content (the opened legend)
-     exceeds that height and the "extra space" it was filling disappears.
-     Plain block flow instead: content stacks top-down at a fixed position,
-     and any leftover height is just blank space below the last element. */
-}
-
-@media (max-width: 1024px) {
-  .metric-card {
-    max-width: 420px;
-  }
-}
-
-@media (max-width: 640px) {
-  .forecast-card {
-    min-height: 0;
-  }
-
-  .metric-card {
-    max-width: none; /* single-column stack: let it take the full row */
-  }
-}
-
-.metric-card {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 16px;
-}
-
-.metric-head {
+/* Tall enough for the big value even in cards without one, so every title
+   sits at the same height. */
+.card-head {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 8px;
+  align-items: center;
+  min-height: 2.6rem;
 }
 
-.metric-title {
-  font-size: 14px;
+.card-title {
+  font-size: 0.95rem;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
-.metric-value {
-  font-size: 22px;
+.card-value {
+  font-size: 2.1rem;
   font-weight: 600;
-  font-variant-numeric: proportional-nums;
 }
 
-.metric-unit {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin-left: 2px;
+.card-tag {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.unit {
+  margin-left: 0.15em;
+  font-size: 0.55em;
   font-weight: 400;
+  color: var(--text-muted);
 }
 
-.metric-empty {
-  color: var(--text-secondary);
-  font-size: 13px;
+/* Present even when empty, so every card's chart starts at the same height. */
+.card-note {
+  min-height: 1.2em;
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
-.unit-toggle {
+/* margin-top: auto keeps the foot at the bottom of the card even when the
+   body above it is short. */
+.card-foot {
   display: flex;
-  gap: 2px;
-  margin-bottom: 8px;
-  min-height: 24px; /* reserved even when empty, so cards without a unit
-    toggle (Humidity, Pressure, Gas) stay exactly as tall as Temperature's */
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: auto;
+  padding-top: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
 }
 
-.unit-toggle-button {
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font-size: 12px;
+.card-foot strong {
   font-weight: 600;
-  color: var(--text-secondary);
-  opacity: 0.5;
-  cursor: pointer;
+  color: var(--text);
 }
 
-.unit-toggle-button.active {
-  color: var(--text-primary);
-  border-color: var(--series-1);
-  opacity: 1;
+.waiting {
+  margin-top: 1rem;
+  font-size: 1rem;
+  color: var(--text-muted);
 }
 
-.metric-svg {
+/* ------------------------------------------------------------------- chart */
+
+/* Value labels on the left, the plot filling the rest, hours underneath. */
+.chart {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: 1fr auto;
+  column-gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.plot,
+.y-axis,
+.x-axis {
+  position: relative;
+}
+
+.plot {
+  cursor: crosshair;
+  touch-action: none; /* a finger drags the crosshair instead of scrolling */
+}
+
+.plot svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 160px;
-  touch-action: none;
+  height: 100%;
+  overflow: visible;
 }
 
 .grid-line {
   stroke: var(--gridline);
-  stroke-width: 1;
+  stroke-width: 1px;
 }
 
-.grid-label {
-  fill: var(--text-secondary);
-  font-size: 10px;
+.line {
+  fill: none;
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.y-axis,
+.x-axis {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+}
+
+.y-axis {
+  min-width: 3.2em;
+}
+
+.y-axis span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.x-axis {
+  grid-column: 2;
+  height: 1.4em;
+}
+
+.x-axis span {
+  position: absolute;
+  top: 0.3em;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* A reading on the line (the newest, or the hovered one): an 8px dot with a
+   2px ring of the card's color. */
+.dot {
+  position: absolute;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--surface);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
 .crosshair {
-  stroke: var(--baseline);
-  stroke-width: 1;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text-muted);
+  pointer-events: none;
 }
 
-.metric-tooltip {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin-top: 4px;
-}
-
-.metric-tooltip strong {
-  color: var(--text-primary);
-  font-variant-numeric: proportional-nums;
-}
-
-.table-toggle {
-  margin-top: 8px;
-  background: none;
+/* The hovered reading's value and time, pinned to the top of the plot. */
+.tooltip {
+  position: absolute;
+  top: -0.6rem;
+  padding: 0.2rem 0.5rem;
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
+  background: var(--page);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  pointer-events: none;
 }
 
-.metric-table {
-  width: 100%;
-  margin-top: 8px;
-  font-size: 12px;
-  border-collapse: collapse;
-  max-height: 200px;
-  display: block;
-  overflow-y: auto;
+.tooltip strong {
+  color: var(--text);
 }
 
-.metric-table th,
-.metric-table td {
-  text-align: left;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--gridline);
-  font-variant-numeric: tabular-nums;
+.tooltip-start {
+  transform: translate(-0.5rem, -100%);
 }
 
-.metric-table th {
-  color: var(--text-secondary);
-  font-weight: 500;
+.tooltip-center {
+  transform: translate(-50%, -100%);
 }
 
-/* ----------------------------------------------------------------- forecast */
-.forecast-card {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 20px;
-  margin-bottom: 16px;
+.tooltip-end {
+  transform: translate(calc(-100% + 0.5rem), -100%);
 }
 
-.forecast-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
+/* ---------------------------------------------------------------- forecasts */
 
-.forecast-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  font-size: 20px;
-  font-weight: 700;
-  color: #fff;
-  flex-shrink: 0;
-}
-
-.status-good-bg {
-  background: var(--status-good);
-}
-
-.status-warning-bg {
-  background: var(--status-warning);
-}
-
-.status-serious-bg {
-  background: var(--status-serious);
-}
-
-.status-critical-bg {
-  background: var(--status-critical);
-}
-
-.forecast-badge.status-warning-bg,
-.forecast-badge.status-serious-bg {
-  /* These two steps are sub-3:1 on the light surface by design (see
-     references/palette.md); dark text on the badge itself keeps the letter
-     readable regardless. */
-  color: #2b1d00;
-}
-
-.forecast-title {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.forecast-category {
-  font-size: 13px;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.forecast-meta {
-  margin-top: 12px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.forecast-history {
-  margin-top: 20px;
-}
-
-.forecast-history h3 {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin: 0 0 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.forecast-history-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--gridline);
-  font-size: 13px;
-}
-
-.forecast-history-row:last-child {
-  border-bottom: none;
-}
-
-.forecast-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.forecast-history-time {
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-  width: 84px;
-  flex-shrink: 0;
-}
-
-.forecast-legend {
-  margin-top: 16px;
-  border-top: 1px solid var(--gridline);
-  padding-top: 12px;
-}
-
-.forecast-legend summary {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  cursor: pointer;
-  list-style: none;
-}
-
-.forecast-legend summary::-webkit-details-marker {
-  display: none;
-}
-
-.forecast-legend summary::before {
-  content: "▸";
-  display: inline-block;
-  margin-right: 6px;
-  color: var(--text-secondary);
-}
-
-.forecast-legend[open] summary::before {
-  content: "▾";
-}
-
-.legend-table {
-  width: 100%;
-  margin-top: 10px;
-  font-size: 12px;
-  border-collapse: collapse;
-  max-height: 260px;
-  display: block;
-  overflow-y: auto;
-}
-
-.legend-table th,
-.legend-table td {
-  text-align: left;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--gridline);
-}
-
-.legend-table th {
-  color: var(--text-secondary);
-  font-weight: 500;
-  position: sticky;
-  top: 0;
-  background: var(--surface-1);
-}
-
-.legend-row-current {
-  font-weight: 600;
-}
-
-/* ------------------------------------------------------------ MLP forecast */
-.mlp-section {
-  padding-bottom: 14px;
-  margin-bottom: 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.mlp-heading {
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-secondary);
-  margin-bottom: 10px;
-}
-
-.mlp-stats {
+.stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: 1rem;
+  margin-top: 1rem;
 }
 
-.mlp-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.stat-label {
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
-.mlp-stat-label {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.mlp-stat-value {
-  font-size: 16px;
+.stat-value {
+  font-size: 1.9rem;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
 }
 
-.mlp-stat-sub {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-secondary);
+.stat-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.meter {
+  height: 0.4rem;
+  margin-top: 0.4rem;
+  border-radius: 999px;
+  background: var(--gridline);
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--series-1);
+}
+
+.zambretti {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+
+.badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 10px;
+  font-size: 2.4rem;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--status);
+}
+
+/* Dark text on the two light status colors, for contrast. */
+.badge.status-warning,
+.badge.status-serious {
+  color: #191919;
+}
+
+.divider {
+  width: 100%;
+  margin: 1rem 0 0.5rem;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* The Zambretti categories, with the current one picked out. */
+.key {
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.key td {
+  padding: 0.2rem 1.25rem 0.2rem 0;
+  white-space: nowrap;
+}
+
+.key-current {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.zambretti-text {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* ------------------------------------------------------------------ status */
+
+.status-good {
+  --status: var(--status-good);
+}
+.status-warning {
+  --status: var(--status-warning);
+}
+.status-serious {
+  --status: var(--status-serious);
+}
+.status-critical {
+  --status: var(--status-critical);
+}
+
+/* A banner like a card, items divided by thin rules. */
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0;
+  padding: 0.7rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.status > * + * {
+  margin-left: 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--border);
+}
+
+.status-state {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text);
+}
+
+.status-dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--status);
+}
+
+footer.status-critical {
+  color: var(--status-critical);
 }
