@@ -166,11 +166,65 @@ def plot_ladder(platform: str) -> None:
     print(f"[plot] Saved {out}")
 
 
+def plot_chart_c(platform: str) -> None:
+    if not RESULTS_CSV.exists():
+        return
+    rows = [
+        r
+        for r in csv.DictReader(RESULTS_CSV.open("r", encoding="utf-8", newline=""))
+        if r["platform"] == platform and r["chart"] == "interface"
+    ]
+    if not rows:
+        return
+
+    commit = rows[0]["commit"]
+    steps = [
+        ("virtual_base", "Virtual base\nclass"),
+        ("crtp", "CRTP"),
+        ("concept", "C++20\nconcept"),
+    ]
+    data = {r["step"]: float(r["median_ns"]) for r in rows}
+    labels = [lbl for k, lbl in steps if k in data]
+    vals = [data[k] for k, lbl in steps if k in data]
+    if not vals:
+        return
+
+    fig, ax = plt.subplots(figsize=(6.5, 4.4), dpi=160)
+    x = np.arange(len(labels))
+    bars = ax.bar(x, vals, 0.5, color="#2563eb")
+    ax.set_ylabel("Median latency (ns)")
+    ax.set_title(f"Chart C ({platform}): Interface Dispatch Cost (commit {commit})")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels)
+    ax.grid(axis="y", linestyle="--", alpha=0.35)
+    top = max(vals)
+    ax.set_ylim(top=top * 1.35 if top > 0 else 1.0)
+    for bar, v in zip(bars, vals):
+        ax.text(bar.get_x() + bar.get_width() / 2, v + top * 0.03, f"{v:.0f} ns", ha="center", va="bottom", fontsize=9)
+    spread = (max(vals) - min(vals)) / max(vals) * 100.0 if max(vals) > 0 else 0.0
+    fig.text(
+        0.5,
+        0.005,
+        f"Spread across dispatch styles: {spread:.1f}% — the compiler erases the abstraction cost either way.",
+        ha="center",
+        va="bottom",
+        fontsize=8,
+        color="#475569",
+    )
+    fig.tight_layout(rect=(0.0, 0.05, 1.0, 1.0))
+    out = RESULTS_DIR / f"chart_c_interface_{platform}.png"
+    fig.savefig(out)
+    plt.close(fig)
+    print(f"[plot] Saved {out}")
+
+
 def main() -> None:
     plot_chart_a()
     plot_chart_d()
     plot_ladder("host")
     plot_ladder("esp32s3")
+    plot_chart_c("host")
+    plot_chart_c("esp32s3")
 
 
 if __name__ == "__main__":

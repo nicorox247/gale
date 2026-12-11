@@ -40,9 +40,9 @@
 
 ## Firmware / config
 
-- [ ] `kStationAltitude` in `include/config.hpp` is still a placeholder
-      (`0.0_m`) — Zambretti's sea-level pressure correction needs the
-      board's real measured elevation (~0.12 hPa per metre of error).
+- [x] `kStationAltitude` in `include/config.hpp` set to `37.5_m` (Broadway &
+      W 113th St, Morningside Heights, D-009) — was a `0.0_m` placeholder,
+      which introduced ~4.5 hPa of systematic sea-level pressure error.
 - [ ] (Future, not started) Remote config over GitHub so the board's `url`
       can be changed with a `git push` instead of a USB trip — scoped in
       conversation but not built. Needs a decision on committing the URL to
@@ -56,42 +56,46 @@
       offline for longer (e.g. a day) correctly discards the stale snapshot
       and starts fresh.
 
-## Modeling (the actual point of the project) .
+## Modeling (the actual point of the project)
 
 - [x] Zambretti forecaster: done (`lib/core/src/wx/zambretti.hpp`, Tier 0
       baseline), feeding into telemetry as `"zambretti"`.
-- [ ] Neural network forecaster: trained, not yet wired into the firmware.
-      Not an independent competitor to Zambretti — an extension of it:
-      Zambretti's own forecast rank ('A'=0..'Z'=25) is one of its 12 input
-      features, and the net is trained to turn that (plus pressure/humidity
-      trends and time of year/day) into an actual probability of rain,
-      rather than just a letter with no notion of confidence. Checked that
-      it isn't just learning to repeat Zambretti's call (see
-      `evaluate()`'s "spread of predicted probability within a fixed
-      Zambretti rank" in `ml/train.py`).
-        - Trained offline (`ml/train.py`) on Manhattan's public historical
-          weather record (Open-Meteo), not the board's own logs — the
-          relationship it learns is physical, not specific to this sensor,
-          and the public record covers decades where the board has only run
-          for weeks.
-        - On-chip inference is written and host-tested
-          (`lib/core/src/wx/nn_forecast.hpp`/`nn_weights.hpp`), but nothing
-          calls it yet. Still needed: an `"nn"` telemetry field
-          (`main.cpp`/`telemetry.hpp`), a matching column in
-          `server/receiver.py`, and the on-chip resource benchmarks
-          (latency, flash/RAM) against Zambretti.
-- [ ] Comparison/evaluation between the two forecasters: a frozen copy of
-      the model trained without Zambretti's feature is kept
-      (`ml/models/nn_weights_no_zambretti.hpp`) for a before/after
-      comparison, but live, on-device comparison against Zambretti depends
-      on the telemetry wiring above landing first.
+- [x] MLP-32 forecaster (teammate's `feat/mlp-forecaster`, merged to `main`):
+      `12 -> 32 -> 32 -> 3` network (`lib/core/src/wx/mlp.hpp`,
+      `features.hpp`, `weights.hpp`), independent of Zambretti (not fed its
+      rank as a feature), predicting 6h-ahead rain probability, temperature,
+      and pressure. Trained on 2018-2024 KNYC ASOS data
+      (`train/fetch_data.py`, `train/train.py`, `train/export.py`), decisions
+      logged in `DECISIONS.md` (D-001..D-009).
+        - Live on the board: `src/main.cpp`'s `mlp_now()` runs it every
+          reading against the 6 h ring buffer (`kHistorySlots = 361`), with
+          a receiver-backed boot-time backfill (`try_backfill_history()`,
+          `GET /backfill` in `server/receiver.py`) so it doesn't need to wait
+          6 real hours after a reboot. Confirmed streaming via `/latest`.
+        - Dashboard widget shipped: `ForecastCard.tsx` renders rain %, +6h
+          temp, +6h pressure next to Zambretti.
+        - Evaluated against Persistence, Zambretti, and a Linear baseline on
+          a real 2025 backtest (`host/backtest.cpp` -> `results/backtest_2025.csv`,
+          `results/chart_a_accuracy.png`): MLP-32 wins on all three targets
+          (rain skill +31.4%, temp skill +46.6%, pressure skill +41.6%).
+          Notably, Zambretti alone scored *worse* than naive persistence on
+          rain (skill -47.4%) over this period.
+        - C++ vs. Python/PyTorch training & inference speed benchmarked
+          (`bench/`, `results/results.csv`, `chart_b_ladder_*.png`,
+          `chart_c_interface_*.png`, `chart_d_cpp_vs_python.png`) on both
+          host and the physical ESP32-S3 (`[env:esp32s3-bench]`, never
+          published by CI — see `DECISIONS.md` D-005).
+- [ ] My earlier from-scratch NN forecaster (`ml/train.py`,
+      `lib/core/src/wx/nn_forecast.hpp`/`nn_weights.hpp`) is now orphaned —
+      superseded by the teammate's MLP above, written and host-tested but
+      never wired into `main.cpp`. Not deleted yet: waiting to talk to the
+      teammate before retiring it.
 
 ## Nice to have
 
-- [ ] Dashboard: once there's a second forecast field, add a panel
-      comparing Zambretti vs. the NN side by side, and — once there's
-      enough live data — a running accuracy/calibration check against what
-      actually happened.
+- [ ] Dashboard: once there's enough live data, add a running
+      accuracy/calibration check comparing the MLP's and Zambretti's
+      predictions against what actually happened.
 
 ## Dashboard polish (done)
 

@@ -1,6 +1,6 @@
 # Progress
 
-Phase / step: M0, M1, M2, M3 (Chart A), M4-host (bench/ + Chart D), and M5 (Live board + Dashboard) COMPLETE on branch `feat/mlp-forecaster`
+Phase / step: M0, M1, M2, M3 (Chart A), M4-host (bench/ + Chart D), M4-S3 (Charts B & C on ESP32-S3), and M5 (Live board + Dashboard) COMPLETE. Merged to `main`.
 
 Done:
 - **M0 (Foundation):** Branch `feat/mlp-forecaster`, `Makefile`, `.clang-format`, `DECISIONS.md` (D-001..D-009), `docs/how-it-works.md`, `[env:esp32s3-bench]` & `[env:native-san]`.
@@ -14,10 +14,12 @@ Done:
   - `src/main.cpp`: added `mlp_now()` running `wx::make_mlp32()` on the 6 h ring buffer and bumped JSON buffer to 512 bytes.
   - `server/receiver.py`: added idempotent `forecast jsonb` column migration + insert.
   - `dashboard/src/api.ts`, `dashboard/src/components/ForecastCard.tsx`, `dashboard/src/App.css`: renders live 6 h MLP forecast (rain %, +6 h temp °F/°C, +6 h pressure hPa) above Zambretti.
+- **Merge to `main`:** `feat/mlp-forecaster` merged; live on the outdoor board (`wx-node-01`) via OTA, confirmed over serial and against the receiver's `/latest`.
+- **M4-S3 (Charts B & C on ESP32-S3):** `[env:esp32s3-bench]` flashed to the physical board; cycle-accurate ladder (Chart B) and interface-dispatch (Chart C) numbers recorded into `results/results.csv` (commit `15fe7fe`). Chart B was already plotted (`chart_b_ladder_esp32s3.png`); Chart C had no plotting code until now — added `plot_chart_c()` to `results/plot_charts.py`, generating `chart_c_interface_host.png` and `chart_c_interface_esp32s3.png`. Result: virtual base / CRTP / concept dispatch land within ~0.1% of each other on both platforms — the compiler erases the abstraction either way.
+- **Inference-time optimization on the live path:** the production `Dense<In, Out>` (`lib/core/src/wx/dense.hpp`) is already written at the ladder's "Step 4/5" level — compile-time-sized loops, fixed-extent `std::span` over `constexpr` flash arrays, no heap, no `std::vector` indirection. Two ladder steps benchmarked but *not* applied to the live model: Step 6 (`IRAM_ATTR` + SRAM-placed weights) and Step 7 (int8-quantized weights) — `weights.hpp` ships float32. Worth revisiting only if on-chip latency or flash headroom becomes a real constraint; current S3 numbers (tens of µs per forecast) are already far below the 1-minute sample budget.
 
 Next:
-- **Commit & push `feat/mlp-forecaster`:** Open a PR or merge to `main` when ready to trigger CI (`pio test -e native`, firmware build, OTA push to the outdoor board, Render redeploy, Vercel redeploy).
-- **M4-S3 (Charts B & C on ESP32-S3):** Whenever USB access to an ESP32-S3 is available (outdoor board or a spare devkit), flash `[env:esp32s3-bench]` to record cycle-accurate S3 numbers into `results/results.csv` and regenerate Charts B & C.
+- Nothing blocking. Optional, not started: apply Step 6/7 (IRAM placement, int8 weights) to the live `mlp.hpp` path if there's ever a reason to (there isn't one yet — see above).
 
 Open questions:
 - None.
