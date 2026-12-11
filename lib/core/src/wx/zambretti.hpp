@@ -1,15 +1,13 @@
-/// @file
-/// @brief The Zambretti forecaster: a 1915 rule for forecasting from a
-/// barometer.
-///
-/// Our Tier 0 baseline: what the neural network has to beat. Inputs are the
-/// sea-level pressure, its 3-hour trend and the month (summer shifts the
-/// scale). Output is one of 26 forecasts, lettered A (settled fine) to Z
-/// (stormy, much rain).
-///
-/// The tables and the scale (950-1050 hPa in 22 steps, +/-7% in summer)
-/// follow the widely used published version of the algorithm. The classic
-/// wind-direction adjustment is left out: we have no wind sensor.
+// The Zambretti forecaster: a 1915 rule for forecasting from a barometer.
+//
+// Our Tier 0 baseline: what the neural network has to beat. Inputs are the
+// sea-level pressure, its 3-hour trend and the month (summer shifts the
+// scale). Output is one of 26 forecasts, lettered A (settled fine) to Z
+// (stormy, much rain).
+//
+// The tables and the scale (950-1050 hPa in 22 steps, +/-7% in summer)
+// follow the widely used published version of the algorithm. The classic
+// wind-direction adjustment is left out: we have no wind sensor.
 #pragma once
 
 #include <array>
@@ -26,21 +24,17 @@
 
 namespace wx {
 
-/// @brief Direction of the 3-hour pressure trend, as classified by
-/// `classify_trend()`.
 enum class PressureTrend : std::uint8_t { Falling, Steady, Rising };
 
-/// @brief Change over 3 hours beyond which the pressure counts as moving.
+// Change over 3 hours beyond which the pressure counts as moving.
 inline constexpr PressureDelta kTrendThreshold{1.6f};
 
-/// @brief Classifies a 3-hour pressure change against `kTrendThreshold`.
 [[nodiscard]] constexpr PressureTrend classify_trend(PressureDelta change_3h) noexcept {
     if (change_3h > kTrendThreshold) return PressureTrend::Rising;
     if (change_3h < -kTrendThreshold) return PressureTrend::Falling;
     return PressureTrend::Steady;
 }
 
-/// @brief The lowercase name of `t` ("falling", "steady", "rising").
 [[nodiscard]] constexpr std::string_view to_string(PressureTrend t) noexcept {
     switch (t) {
         case PressureTrend::Falling: return "falling";
@@ -50,11 +44,10 @@ inline constexpr PressureDelta kTrendThreshold{1.6f};
     return "unknown";
 }
 
-/// @brief The result of `zambretti()`: one of the 26 lettered forecasts.
 struct ZambrettiForecast {
-    char letter = 'A';          ///< 'A' (settled fine) .. 'Z' (stormy, much rain).
-    std::string_view text;      ///< Human-readable forecast, e.g. "Fine weather".
-    bool exceptional = false;   ///< True if the sea-level pressure fell outside the 950-1050 hPa scale.
+    char letter = 'A';          // 'A'..'Z'
+    std::string_view text;      // e.g. "Fine weather"
+    bool exceptional = false;   // pressure outside the 950-1050 hPa scale
 };
 
 namespace zambretti_detail {
@@ -90,12 +83,8 @@ inline constexpr float kSummerShift = 0.07f * kRangeHpa;
 
 }  // namespace zambretti_detail
 
-/// @brief The 1915 Zambretti rule: sea-level pressure, its 3-hour trend, and
-/// the month, mapped to one of 26 lettered forecasts.
-/// @param sea_level Current sea-level pressure (see `to_sea_level()`).
-/// @param trend The 3-hour pressure trend (see `classify_trend()`).
-/// @param month The local month; April-September counts as summer (northern
-/// hemisphere), shifting the pressure scale by `kSummerShift`.
+// `month` is the local month; April-September counts as summer (northern
+// hemisphere).
 [[nodiscard]] constexpr ZambrettiForecast zambretti(Pressure sea_level, PressureTrend trend,
                                                     std::chrono::month month) noexcept {
     namespace zd = zambretti_detail;
@@ -123,19 +112,15 @@ inline constexpr float kSummerShift = 0.07f * kRangeHpa;
     return {.letter = static_cast<char>('A' + forecast), .text = zd::kText[forecast], .exceptional = exceptional};
 }
 
-/// @brief Converts station pressure to sea-level pressure, International
-/// Standard Atmosphere (no temperature term: the BME680's own heating would
-/// bias it).
-/// @param station The raw pressure reading at the sensor.
-/// @param altitude The sensor's elevation above mean sea level.
+// Station pressure -> sea-level pressure, International Standard Atmosphere
+// (no temperature term: the BME680's own heating would bias it).
 [[nodiscard]] inline Pressure to_sea_level(Pressure station, Altitude altitude) noexcept {
     const float ratio = 1.0f - 0.0065f * altitude.value / 288.15f;
     return Pressure{station.value * std::pow(ratio, -5.255f)};
 }
 
-/// @brief Pressure now minus pressure `slots_back` samples ago.
-/// @return `std::nullopt` if either reading is missing: a gap is never
-/// treated as "no change".
+// Pressure now minus pressure `slots_back` samples ago. Empty if either
+// reading is missing: a gap is never treated as "no change".
 template <std::size_t N>
 [[nodiscard]] constexpr std::optional<PressureDelta> pressure_change(const StaticRingBuffer<Reading, N>& history,
                                                                      std::size_t slots_back) noexcept {
@@ -145,8 +130,7 @@ template <std::size_t N>
     return now->pressure - then->pressure;
 }
 
-/// @brief The calendar month of a Unix time.
-/// @return `std::nullopt` while the clock is unsynced (`unix_s <= 0`).
+// The calendar month of a Unix time; empty while the clock is unsynced (0).
 [[nodiscard]] constexpr std::optional<std::chrono::month> month_from_unix(std::int64_t unix_s) noexcept {
     if (unix_s <= 0) return std::nullopt;
     const std::chrono::sys_seconds t{std::chrono::seconds{unix_s}};
