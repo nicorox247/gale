@@ -11,6 +11,24 @@ own after each push to `main`. No laptop needs to be on or nearby. Live
 readings and device health: [the dashboard](https://gale-sigma.vercel.app).
 Setup and day-to-day use: [tools/README.md](tools/README.md).
 
+## Documentation
+
+This project's docs follow the Tutorial / Design documentation / Manual
+split:
+
+- **Tutorial (how):** this file — build, flash, run, provision.
+- **Design documentation (why):** [`DECISIONS.md`](DECISIONS.md) (every
+  choice with a real alternative, with evidence) and
+  [`docs/how-it-works.md`](docs/how-it-works.md) (architecture overview).
+  Measurement evidence backing those decisions lives in
+  [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md) and `results/`.
+- **Manual (what):** a generated reference for every public type and
+  function in `lib/core/src/wx/` (the hardware-independent, modern-C++
+  layer). Build it with `doxygen Doxyfile` (requires Doxygen and Graphviz;
+  `brew install doxygen graphviz` on macOS) and open
+  `docs/manual/html/index.html`. Not checked in — regenerate it from the
+  doc comments whenever you want it.
+
 ## Quick start (about 10 minutes)
 
 1. **Install PlatformIO.** The VS Code extension, or `pipx install platformio`.

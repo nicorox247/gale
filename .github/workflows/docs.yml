@@ -1,0 +1,44 @@
+# On every push to main that touches lib/core (the documented, hardware-
+# independent layer) or the Doxyfile: regenerate the Manual with Doxygen and
+# publish it to GitHub Pages. Requires Settings -> Pages -> Source: "GitHub
+# Actions" (one-time, done in the repo's web UI, not by this file).
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lib/core/src/wx/**"
+      - "Doxyfile"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Doxygen and Graphviz
+        run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
+
+      - name: Build the Manual
+        run: doxygen Doxyfile
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/manual/html
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
