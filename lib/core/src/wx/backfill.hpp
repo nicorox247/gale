@@ -1,12 +1,14 @@
-// Backfill URL derivation and plain-text line parsing for boot-time history
-// hydration from the receiver (server/receiver.py's GET /backfill).
-//
-// Wire format: one line per sample slot, oldest first:
-//   <temp_c>,<rh_pct>,<p_hpa>   e.g. "12.34,55.12,1013.2500"
-//   -                           explicit gap (no reading near that slot)
-//
-// Zero heap allocation so it runs cleanly on the ESP32-S3 and is unit-tested
-// on the host.
+/// @file
+/// @brief Backfill URL derivation and plain-text line parsing for boot-time
+/// history hydration from the receiver (`server/receiver.py`'s
+/// `GET /backfill`).
+///
+/// Wire format: one line per sample slot, oldest first:
+///   `<temp_c>,<rh_pct>,<p_hpa>`   e.g. `"12.34,55.12,1013.2500"`
+///   `-`                           explicit gap (no reading near that slot)
+///
+/// Zero heap allocation so it runs cleanly on the ESP32-S3 and is
+/// unit-tested on the host.
 #pragma once
 
 #include <array>
@@ -50,9 +52,18 @@ namespace backfill_detail {
 
 }  // namespace backfill_detail
 
-// Derives the receiver's /backfill URL from `upload_url` (which must end in
-// "/ingest"). Writes a null-terminated URL into `out` and returns a view of it,
-// or nullopt if `upload_url` is not a receiver endpoint or the URL does not fit.
+/// @brief Derives the receiver's `/backfill` URL from `upload_url` (which
+/// must end in `"/ingest"`).
+/// @param upload_url The board's configured telemetry upload URL.
+/// @param device The device id to request history for.
+/// @param slots How many 1-minute slots of history to request.
+/// @param now_unix_s The current UTC Unix timestamp.
+/// @param step_s The sample period, in seconds (the receiver fills gaps
+/// coarser than this with `-`).
+/// @param out Caller-owned scratch buffer; the returned view points into it.
+/// @return A view of the null-terminated URL written into `out`, or
+/// `std::nullopt` if `upload_url` is not a receiver endpoint or the URL
+/// does not fit.
 [[nodiscard]] inline std::optional<std::string_view> make_backfill_url(
     std::string_view upload_url, std::string_view device, std::size_t slots, std::int64_t now_unix_s,
     std::int64_t step_s, std::span<char> out) noexcept {
@@ -69,8 +80,10 @@ namespace backfill_detail {
     return std::string_view{out.data(), static_cast<std::size_t>(n)};
 }
 
-// Parses one backfill line into a Reading, or nullopt for a gap ("-") or
-// malformed / implausible line.
+/// @brief Parses one `/backfill` response line into a `Reading`.
+/// @return `std::nullopt` for a gap (`"-"`), or a malformed or implausible
+/// (see `plausible()`) line. `gas` is always zero: the receiver does not
+/// store it.
 [[nodiscard]] inline std::optional<Reading> parse_backfill_line(std::string_view line) noexcept {
     line = backfill_detail::trim(line);
     if (line.empty() || line == "-") return std::nullopt;

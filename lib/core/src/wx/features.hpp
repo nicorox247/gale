@@ -1,8 +1,11 @@
-// Feature extraction and normalization for the 6-hour weather forecaster.
-//
-// Mirrors train/features.py::compute_features identically in single-precision
-// float so host tests, the 2025 backtest, and the ESP32-S3 produce the exact
-// same 12-element input vector from raw sensor readings.
+/// @file
+/// @brief Feature extraction and normalization for the 6-hour weather
+/// forecaster.
+///
+/// Mirrors `train/features.py`'s `compute_features` identically in
+/// single-precision float so host tests, the 2025 backtest, and the
+/// ESP32-S3 produce the exact same 12-element input vector from raw sensor
+/// readings.
 #pragma once
 
 #include <algorithm>
@@ -22,10 +25,19 @@
 
 namespace wx {
 
+/// @brief The fixed number of inputs every forecaster takes (see
+/// `extract_features()` for what each of the 12 means).
 inline constexpr std::size_t kNumFeatures = 12;
+/// @brief The 12-element raw (unnormalized) feature vector a `Forecaster`
+/// consumes.
 using FeatureVec = std::array<float, kNumFeatures>;
 
-// Magnus-Tetens dewpoint (Alduchov & Eskridge 1996): b = 17.625, c = 243.04.
+/// @brief Magnus-Tetens dewpoint approximation (Alduchov & Eskridge 1996:
+/// b = 17.625, c = 243.04).
+///
+/// Computed from temperature and humidity rather than read from a sensor:
+/// the BME680 has no separate dewpoint sensor, and this guarantees exact
+/// parity between the Python training pipeline and this C++ implementation.
 [[nodiscard]] inline Temperature dewpoint(Temperature temp, RelHumidity rh) noexcept {
     constexpr float kB = 17.625f;
     constexpr float kC = 243.04f;
@@ -35,7 +47,10 @@ using FeatureVec = std::array<float, kNumFeatures>;
     return Temperature{(kC * gamma) / (kB - gamma)};
 }
 
-// Compute the 12 raw features from sensor-equivalent inputs (DECISIONS.md D-007).
+/// @brief Computes the 12 raw features from a `ForecastInput` (`DECISIONS.md`
+/// D-007): sea-level pressure now/3h-delta/6h-delta, temperature, humidity,
+/// dewpoint depression, 3h temperature/humidity deltas, and sin/cos encodings
+/// of hour-of-day and day-of-year.
 [[nodiscard]] inline FeatureVec extract_features(const ForecastInput& in) noexcept {
     const float dp_3h = (in.pressure_now - in.pressure_3h).value;
     const float dp_6h = (in.pressure_now - in.pressure_6h).value;
@@ -73,6 +88,8 @@ using FeatureVec = std::array<float, kNumFeatures>;
     };
 }
 
+/// @brief Standardizes `raw` to zero mean, unit variance: `(raw - mean) * inv_std`,
+/// element-wise, using the training set's statistics.
 [[nodiscard]] constexpr FeatureVec normalize_features(const FeatureVec& raw, const FeatureVec& mean,
                                                       const FeatureVec& inv_std) noexcept {
     FeatureVec out{};
@@ -82,8 +99,16 @@ using FeatureVec = std::array<float, kNumFeatures>;
     return out;
 }
 
-// Build a ForecastInput from the board's ring buffer; returns empty if any
-// required slot (now, 3 h ago, 6 h ago) is missing or the clock is unsynced.
+/// @brief Builds a `ForecastInput` from the board's ring buffer.
+/// @param history The sample history; only the slots at `0`, `slots_3h`, and
+/// `slots_6h` steps back are read.
+/// @param altitude The station's elevation, for `to_sea_level()`.
+/// @param slots_3h How many ring-buffer slots back is "3 hours ago" at the
+/// current sample period.
+/// @param slots_6h How many ring-buffer slots back is "6 hours ago".
+/// @param unix_s The current UTC Unix timestamp.
+/// @return `std::nullopt` if any required slot (now, 3 h ago, 6 h ago) is
+/// missing or the clock is unsynced (`unix_s <= 0`).
 template <std::size_t N>
 [[nodiscard]] inline std::optional<ForecastInput> make_forecast_input(const StaticRingBuffer<Reading, N>& history,
                                                                       Altitude altitude, std::size_t slots_3h,
